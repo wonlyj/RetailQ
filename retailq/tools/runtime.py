@@ -55,9 +55,8 @@ class ToolRegistry:
                 raise
             outcome = failure('tool_execution_failed','工单创建结果未确认，请稍后核查。')
             try:
-                await asyncio.to_thread(self.repository.append_message, self.context.conversation_id,
-                    self.context.user_id,'tool',json.dumps(outcome.payload,ensure_ascii=False),
-                    None,self.context.tool_call_id)
+                await asyncio.to_thread(self.repository.record_tool_failure, self.context.conversation_id,
+                    self.context.user_id,self.context.tool_call_id,outcome.payload)
                 return ToolOutcome(outcome.payload,'persisted')
             except Exception:
                 return outcome

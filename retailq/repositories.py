@@ -134,26 +134,19 @@ class ChatRepository:
         return self.faq_search(keyword)
 
     @database_errors
+    def record_tool_failure(self,conversation_id,user_id,tool_call_id,payload):
+        from retailq.conversation_context.audit import ReceiptAudit
+        return ReceiptAudit(self.database).record_failure(conversation_id,user_id,tool_call_id,payload)
+
+    @database_errors
     def create_ticket(self, conversation_id: int, user_id: str, description: str,
                       ticket_type: str, tool_call_id: str) -> dict:
-        with self.database.sessions.begin() as session:
-            conversation = self._owned(session, conversation_id, user_id, lock=True)
-            existing = session.scalar(select(Message).where(Message.conversation_id == conversation_id,
-                Message.role == 'tool', Message.tool_call_id.collate('utf8mb4_0900_bin') == tool_call_id))
-            if existing is not None:
-                payload = json.loads(existing.content)
-                if payload.get('ok'):
-                    return payload['data']
-                raise ServiceError('tool_call_already_resolved', 409, '该工具申请已经处理，请勿重复提交。')
-            requests = session.scalars(select(Message).where(Message.conversation_id == conversation_id,
-                Message.role == 'assistant', Message.tool_calls.is_not(None))).all()
-            if not any(c.get('id') == tool_call_id and c.get('function', {}).get('name') == 'create_ticket'
-                       for r in requests for c in (r.tool_calls or [])):
-                raise ServiceError('missing_tool_request', 409, '缺少对应的工单创建申请。')
-            ticket_no = 'T' + datetime.now().strftime('%Y%m%d') + secrets.token_hex(8).upper()
-            session.add(Ticket(ticket_no=ticket_no, conversation_id=conversation_id,
-                               description=description, ticket_type=ticket_type))
-            result = {'ticket_no': ticket_no, 'ticket_type': ticket_type, 'status': '待处理'}
-            session.add(Message(conversation_id=conversation_id, role='tool', tool_call_id=tool_call_id,
-                                content=json.dumps({'ok': True, 'data': result}, ensure_ascii=False)))
-        return result
+        from retailq.workflow.models import WorkflowAction,WorkflowTurn
+        from retailq.conversation_context.audit import ReceiptAudit
+        with self.database.sessions() as session:
+            self._owned(session,conversation_id,user_id)
+            action=session.scalar(select(WorkflowAction).join(WorkflowTurn).where(WorkflowTurn.conversation_id==conversation_id,
+                WorkflowAction.tool_call_id==tool_call_id))
+            if action is None:raise ServiceError('workflow_action_required',409,'新工单必须通过工作流回复下的确认入口创建。')
+            action_id=action.action_id
+        return ReceiptAudit(self.database).create_ticket(conversation_id,user_id,action_id,description,ticket_type,tool_call_id)

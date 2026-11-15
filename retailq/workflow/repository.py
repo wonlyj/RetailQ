@@ -4,7 +4,7 @@ import json
 from uuid import uuid4
 
 from pydantic import ValidationError
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage,HumanMessage,ToolMessage
 from sqlalchemy import select,text
 from retailq.api.source_schemas import CitationRecord
 from retailq.context import history_turns
@@ -46,11 +46,10 @@ class WorkflowRepository:
 
     @database_errors
     def load_tool_outcome(self,turn,call_id):
+        from retailq.conversation_context.audit import ReceiptAudit
         with self.database.sessions() as session:
             self._turn(session,turn,None)
-            message=session.scalar(select(Message).where(Message.conversation_id==turn.conversation_id,
-                Message.role=='tool',Message.tool_call_id.collate('utf8mb4_0900_bin')==call_id))
-            return json.loads(message.content) if message else None
+            return ReceiptAudit.load_in_session(session,turn.conversation_id,call_id)
 
     @database_errors
     def latest_turn(self,cid,user_id):
@@ -105,9 +104,14 @@ class WorkflowRepository:
             session.add(user); session.flush()
             turn = WorkflowTurn(turn_id=uuid4().hex,conversation_id=cid,user_message_id=user.id,payload={})
             session.add(turn); session.flush()
+            from retailq.conversation_context.audit import ReceiptAudit
+            ReceiptAudit(self.database).bind_late_events(session,cid=cid,user_id=body.user_id,
+                target_turn_id=turn.turn_id,target_user_message_id=user.id)
             return TurnRef(turn.turn_id,cid,user.id)
 
     def _turn(self,session,turn,user_id,*,lock=True):
+        conversation=session.scalar(select(Conversation).where(Conversation.id==turn.conversation_id).with_for_update())
+        if conversation is None:raise ServiceError('conversation_not_found',404,'会话不存在。')
         row = session.scalar(select(WorkflowTurn).where(WorkflowTurn.turn_id==turn.turn_id).with_for_update())
         if row is None or row.conversation_id!=turn.conversation_id or row.user_message_id!=turn.user_message_id:
             raise ServiceError('workflow_turn_not_found',404,'工作流轮次不存在。')
@@ -126,71 +130,81 @@ class WorkflowRepository:
 
     @database_errors
     def load_projection(self,cid,user_id,*,before_message_id=None):
+        from retailq.conversation_context.audit import action_fact
         with self.database.sessions() as session:
             ChatRepository._owned(session,cid,user_id)
-            statement = select(Message).where(Message.conversation_id==cid).order_by(Message.id)
-            if before_message_id is not None: statement=statement.where(Message.id<before_message_id)
-            rows = session.scalars(statement).all()
-            actions = session.scalars(select(WorkflowAction).join(WorkflowTurn).where(WorkflowTurn.conversation_id==cid)).all()
-            by_request = {a.request_message_id:a for a in actions if a.request_message_id is not None}
-            action_call_ids = {a.tool_call_id for a in actions}
-            records = []
-            for row in rows:
-                if row.id in by_request:
-                    continue
-                elif row.role=='tool' and row.tool_call_id in action_call_ids: continue
-                else: records.append(MessageRecord(row.id,cid,row.role,row.content,row.tool_calls,row.tool_call_id,row.created_at))
-            turns=history_turns(records)
-            # User actions are independent facts, not part of a possibly broken
-            # model tool turn. A committed tool receipt wins over lagging metadata.
-            receipts={r.tool_call_id:json.loads(r.content) for r in rows if r.role=='tool' and r.tool_call_id in action_call_ids}
-            for row in rows:
-                if row.id not in by_request:continue
-                action=by_request[row.id]
-                receipt=receipts.get(action.tool_call_id,{})
-                result=receipt.get('data') if receipt.get('ok') is True else action.result if action.status=='completed' else None
-                arguments=(row.tool_calls or [{}])[0].get('function',{}).get('arguments','{}')
-                text=('工单工具已确认：'+json.dumps(result,ensure_ascii=False) if result
-                      else '工单创建结果尚未确认，请核查后再操作。')
-                fact=AIMessage(content=f'用户通过按钮确认建工单（原回复{action.origin_assistant_message_id}，动作{action.action_id}）。确认内容：{arguments}。{text}')
-                if turns:turns[-1].append(fact)
+            statement=select(Message).where(Message.conversation_id==cid).order_by(Message.id)
+            if before_message_id is not None:statement=statement.where(Message.id<before_message_id)
+            rows=session.scalars(statement).all()
+            actions=session.scalars(select(WorkflowAction).join(WorkflowTurn).where(WorkflowTurn.conversation_id==cid)).all()
+            request_ids={a.request_message_id for a in actions if a.request_message_id is not None}
+            action_call_ids={a.tool_call_id for a in actions}
+            records=[MessageRecord(r.id,cid,r.role,r.content,r.tool_calls,r.tool_call_id,r.created_at) for r in rows
+                     if r.id not in request_ids and not (r.role=='tool' and r.tool_call_id in action_call_ids)]
+            groups=[]
+            for record in records:
+                if record.role=='user':groups.append([record])
+                elif groups:groups[-1].append(record)
+            receipts=[r for r in records if r.role=='tool']
+            workflows={t.user_message_id:t for t in session.scalars(select(WorkflowTurn).where(WorkflowTurn.conversation_id==cid)).all()}
+            turns=[]
+            for group in groups:
+                workflow=workflows.get(group[0].id)
+                requests=workflow.payload.get('tool_requests',{}) if workflow else {}
+                if requests and all(isinstance(r,dict) for r in requests.values()):
+                    messages=[HumanMessage(content=group[0].content or '')]
+                    results=workflow.payload.get('tool_results',{})
+                    order=workflow.payload.get('tool_order',list(requests))
+                    if any(call_id not in results for call_id in order):continue
+                    for call_id in order:
+                        request=requests[call_id];call=request['call']
+                        messages.extend([AIMessage(content=request['content'],tool_calls=[call]),
+                            ToolMessage(content=json.dumps(results[call_id],ensure_ascii=False),tool_call_id=call_id,name=call['name'])])
+                    messages.extend(AIMessage(content=r.content) for r in group[1:] if r.role=='assistant' and r.content and not r.tool_calls)
+                    if len(messages)>1:turns.append(messages)
+                else:
+                    turns.extend(history_turns([*group,*receipts]))
+            for action in actions:
+                if action.status!='offered' and turns:turns[-1].append(action_fact(session,action))
             return turns
 
     @database_errors
     def record_tool_request(self,turn,selection):
-        if len(selection.tool_calls)!=1: raise ValueError('one tool per step required')
-        call = selection.tool_calls[0]
-        wire = [{'id':call['id'],'type':'function','function':{'name':call['name'],
-                'arguments':json.dumps(call['args'],ensure_ascii=False)}}]
+        if len(selection.tool_calls)!=1:raise ValueError('one tool per step required')
+        call=selection.tool_calls[0]
+        request={'content':selection.content or '', 'call':call}
         with self.database.sessions.begin() as session:
             row=self._turn(session,turn,None)
-            payload={**row.payload}; requests={**payload.get('tool_requests',{})}
+            requests={**row.payload.get('tool_requests',{})}
             if call['id'] in requests:
-                prior=session.get(Message,requests[call['id']])
-                if prior.tool_calls!=wire: raise ServiceError('workflow_tool_conflict',409,'工具申请身份冲突。')
-                return prior.id
-            # IDs must also be unique across prior turns in this conversation.
-            old=session.scalars(select(Message).where(Message.conversation_id==turn.conversation_id,Message.tool_calls.is_not(None))).all()
-            if any(c.get('id')==call['id'] for m in old for c in (m.tool_calls or [])):
+                old=requests[call['id']]
+                if isinstance(old,int):
+                    prior=session.get(Message,old)
+                    expected={'id':call['id'],'type':'function','function':{'name':call['name'],'arguments':json.dumps(call['args'],ensure_ascii=False)}}
+                    valid=prior is not None and prior.tool_calls==[expected]
+                else:valid=old==request
+                if not valid:raise ServiceError('workflow_tool_conflict',409,'工具申请身份冲突。')
+                return call['id']
+            prior_turns=session.scalars(select(WorkflowTurn).where(WorkflowTurn.conversation_id==turn.conversation_id)).all()
+            old_messages=session.scalars(select(Message).where(Message.conversation_id==turn.conversation_id,Message.tool_calls.is_not(None))).all()
+            action_id=session.scalar(select(WorkflowAction.action_id).join(WorkflowTurn).where(
+                WorkflowTurn.conversation_id==turn.conversation_id,WorkflowAction.tool_call_id==call['id']).limit(1))
+            if action_id is not None or any(call['id'] in old.payload.get('tool_requests',{}) for old in prior_turns) or any(c.get('id')==call['id'] for m in old_messages for c in (m.tool_calls or [])):
                 raise ServiceError('reused_tool_call_id',502,'工具申请ID已使用，未执行。')
-            message=Message(conversation_id=turn.conversation_id,role='assistant',content=selection.content or None,tool_calls=wire)
-            session.add(message);session.flush()
-            requests[call['id']]=message.id; payload['tool_requests']=requests; row.payload=payload
-            return message.id
+            requests[call['id']]=request
+            row.payload={**row.payload,'tool_requests':requests,'tool_order':[*row.payload.get('tool_order',[]),call['id']]}
+            return call['id']
 
     @database_errors
     def record_tool_result(self,turn,call_id,payload):
+        from retailq.conversation_context.audit import ReceiptAudit
         with self.database.sessions.begin() as session:
             row=self._turn(session,turn,None)
-            if call_id not in row.payload.get('tool_requests',{}): raise ServiceError('missing_tool_request',409,'缺少工具申请。')
-            existing=session.scalar(select(Message).where(Message.conversation_id==turn.conversation_id,
-                Message.role=='tool',Message.tool_call_id.collate('utf8mb4_0900_bin')==call_id))
-            content=json.dumps(payload,ensure_ascii=False)
-            if existing:
-                if json.loads(existing.content)!=payload: raise ServiceError('workflow_tool_conflict',409,'工具回执身份冲突。')
-                return existing.id
-            message=Message(conversation_id=turn.conversation_id,role='tool',content=content,tool_call_id=call_id)
-            session.add(message);session.flush();return message.id
+            if call_id not in row.payload.get('tool_requests',{}):raise ServiceError('missing_tool_request',409,'缺少工具申请。')
+            existing=ReceiptAudit.load_in_session(session,turn.conversation_id,call_id)
+            if existing is not None and existing!=payload:raise ServiceError('workflow_tool_conflict',409,'工具回执身份冲突。')
+            row.payload={**row.payload,'tool_results':{**row.payload.get('tool_results',{}),call_id:payload}}
+            return call_id
 
     def _create_actions(self,session,row,message_id,actions,state=None):
         bindings={}
@@ -329,12 +343,9 @@ class WorkflowRepository:
             is_new=row.status=='offered'
             if is_new:
                 arguments={'description':description,'ticket_type':ticket_type}
-                wire={'id':row.tool_call_id,'type':'function','source':'user_action',
-                    'origin_assistant_message_id':str(row.origin_assistant_message_id),
-                    'function':{'name':'create_ticket','arguments':json.dumps(arguments,ensure_ascii=False)}}
-                message=Message(conversation_id=cid,role='assistant',content=None,tool_calls=[wire])
-                session.add(message);session.flush()
-                row.request_hash=request_hash;row.status='executing';row.request_message_id=message.id
+                source=session.get(WorkflowTurn,row.turn_id,with_for_update=True)
+                source.payload={**source.payload,'action_requests':{**source.payload.get('action_requests',{}),row.tool_call_id:arguments}}
+                row.request_hash=request_hash;row.status='executing'
             return {**action_view(row),'tool_call_id':row.tool_call_id,'request_hash':row.request_hash,'is_new':is_new}
 
     @database_errors
@@ -351,9 +362,8 @@ class WorkflowRepository:
         with self.database.sessions.begin() as session:
             row=self._action(session,cid,user_id,action_id,lock=True)
             if row.status not in ('offered','completed'):
-                receipt=session.scalar(select(Message).where(Message.conversation_id==cid,Message.role=='tool',
-                    Message.tool_call_id.collate('utf8mb4_0900_bin')==row.tool_call_id))
-                payload=json.loads(receipt.content) if receipt else {}
+                from retailq.conversation_context.audit import action_receipt
+                payload=action_receipt(session,row) or {}
                 if payload.get('ok') is True:row.status='completed';row.result=payload['data']
                 else:row.status='unknown'
             return TicketActionResult(row.action_id,row.status,row.result)

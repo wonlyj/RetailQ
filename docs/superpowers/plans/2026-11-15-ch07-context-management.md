@@ -172,11 +172,11 @@ assert calculate_budget(demo_settings, static_prefix_tokens=2400, summary_tokens
 
 **Interfaces:** `fetchConversations(userId, {signal}={}) -> Promise<Array>`、`fetchConversationMessages(conversationId,userId,{signal}={}) -> Promise<Array>`、`mergeConversationList(localSessions, serverRows) -> Array`、`restoreConversationMessages(serverRows, cachedMessages=[]) -> Array`，导出于 conversations.js。UI控制器维护请求序号，每次选择使用 captured cid/序号判断结果是否仍有效；沿用现有安全文本渲染和 userId，不加新框架。
 
-- [ ] **Step 1 — 写交互红测试。** 用现有 Node VM 模式跑原生模块：25会话不截断、240消息恢复全量；新对话只造本地草稿，旧cid仍可点；server cid 合并不重复、首问预览和已摘要标记存在。慢A快B响应不把A写进B；列表500/断网无toast且当前聊天能提交；历史失败保留旧内容并可重试，无缓存时不生成伪history。发送中禁止切换；刷新旧 waiting_order、票据unknown需要原核查接口确认，不能缓存直接当已完成。
-- [ ] **Step 2 — 跑红。** `.\.venv\Scripts\python.exe -m pytest tests/test_context_frontend.py -q`；测试实用新 conversations.js 和发货的 app.js 行为，不复制一份实现到测试里。
-- [ ] **Step 3 — 实现侧栏接入。** 初始化/meta拿到cid/done刷新列表；点击旧会话先GET完整原文再 refreshPending/原动作核查。去掉已落库会话的slice(0,20)/slice(-200)显示限制，不把sessionStorage写满错误变成聊天阻断；缓存持久化失败仍继续，服务端完整性不依赖缓存。恢复UI turnId与真实workflowTurnId分开，不丢引用、反馈或动作来源绑定。列表失败静默；历史失败用页面内轻量重试状态（不弹打断聊天的toast），不切成新conversation偷偷续聊。
-- [ ] **Step 4 — 跑绿及既有交互回归。** 上述文件及 `tests/test_workflow_frontend.py tests/test_review_frontend.py` PASS；窄屏现有侧栏/遮罩/键盘导航保持可用。真实浏览器验收放T10，不用Node通过冒称GUI通过。
-- [ ] **Step 5 — 追记与提交。** 记录列表失败、乱序防串和完整回载证据；提交 `feat: restore server-backed conversations in chat sidebar`。
+- [x] **Step 1 — 写交互红测试。** 用现有 Node VM 模式跑原生模块：25会话不截断、240消息恢复全量；新对话只造本地草稿，旧cid仍可点；server cid 合并不重复、首问预览和已摘要标记存在。慢A快B响应不把A写进B；列表500/断网无toast且当前聊天能提交；历史失败保留旧内容并可重试，无缓存时不生成伪history。发送中禁止切换；刷新旧 waiting_order、票据unknown需要原核查接口确认，不能缓存直接当已完成。
+- [x] **Step 2 — 跑红。** `.\.venv\Scripts\python.exe -m pytest tests/test_context_frontend.py -q`；测试实用新 conversations.js 和发货的 app.js 行为，不复制一份实现到测试里。
+- [x] **Step 3 — 实现侧栏接入。** 初始化/meta拿到cid/done刷新列表；点击旧会话先GET完整原文再 refreshPending/原动作核查。去掉已落库会话的slice(0,20)/slice(-200)显示限制，不把sessionStorage写满错误变成聊天阻断；缓存持久化失败仍继续，服务端完整性不依赖缓存。恢复UI turnId与真实workflowTurnId分开，不丢引用、反馈或动作来源绑定。列表失败静默；历史失败用页面内轻量重试状态（不弹打断聊天的toast），不切成新conversation偷偷续聊。
+- [x] **Step 4 — 跑绿及既有交互回归。** 上述文件及 `tests/test_workflow_frontend.py tests/test_review_frontend.py` PASS；窄屏现有侧栏/遮罩/键盘导航保持可用。真实浏览器验收放T10，不用Node通过冒称GUI通过。
+- [x] **Step 5 — 追记与提交。** 记录列表失败、乱序防串和完整回载证据；提交 `feat: restore server-backed conversations in chat sidebar`。
 
 ### Task 10: 固定长会话验收、独立代码评审与交付
 

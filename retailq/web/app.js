@@ -1,5 +1,6 @@
 import { renderActions, validateActions, restoredActions, WorkflowFrames } from './actions.js';
 import { renderOrderSelector, validateSelector } from './order-selector.js';
+import { fetchConversations, fetchConversationMessages, mergeConversationList, restoreConversationMessages } from './conversations.js';
   "use strict";
   const $ = (id) => document.getElementById(id);
   const storageKey = "retailq.chat.v1";
@@ -9,6 +10,8 @@ import { renderOrderSelector, validateSelector } from './order-selector.js';
   let controller = null;
   let toastTimer;
   let persistenceAvailable = true;
+  let historySequence = 0;
+  let listSequence = 0;
   const uid = () => crypto.randomUUID();
   const identityKey = 'retailq.user.v1';
   let userId;
@@ -65,9 +68,9 @@ import { renderOrderSelector, validateSelector } from './order-selector.js';
     }
   }
   function newSession() {
+    historySequence++;
     const session = { id: uid(), title: "新的购物咨询", messages: [] };
     sessions.unshift(session);
-    sessions = sessions.slice(0, 20);
     activeId = session.id;
     return session;
   }
@@ -76,12 +79,12 @@ import { renderOrderSelector, validateSelector } from './order-selector.js';
       const stored = JSON.parse(sessionStorage.getItem(storageKey));
       sessions = (Array.isArray(stored?.sessions) ? stored.sessions : []).filter((session) =>
         typeof session.id === "string" && typeof session.title === "string" && Array.isArray(session.messages)
-      ).slice(0, 20).map((session) => ({
+      ).map((session) => ({
         ...session,
         messages: session.messages.filter((message) =>
           typeof message.id === "string" && typeof message.turnId === "string" &&
           typeof message.text === "string" && ["user", "assistant"].includes(message.role)
-        ).slice(-200).map((message) => {
+        ).map((message) => {
           const restored = { ...message, citations: validCitations(message.citations),
             feedback: validFeedback(message, message.feedback) ? message.feedback : null };
           try {
@@ -94,6 +97,7 @@ import { renderOrderSelector, validateSelector } from './order-selector.js';
             : restored;
         }),
       }));
+      sessions.forEach(session => { if (session.conversationId) session.historyLoaded = false; });
       activeId = stored?.activeId;
     } catch { sessions = []; }
     if (!sessions.length) newSession();
@@ -123,15 +127,42 @@ import { renderOrderSelector, validateSelector } from './order-selector.js';
       const title = document.createElement("span");
       title.textContent = session.title;
       button.append(icon("chat"), title);
+      if (session.hasSummary) {
+        const mark = document.createElement('small'); mark.className = 'summary-badge'; mark.textContent = '已摘要'; button.append(mark);
+      }
       button.addEventListener("click", () => {
         if (busy) return;
-        activeId = session.id;
-        persist();
-        render();
-        closeNav();
-        void refreshPending(session);
+        void selectSession(session);
       });
       $("sessionList").append(button);
+    }
+  }
+  async function refreshConversations() {
+    const sequence = ++listSequence;
+    try {
+      const rows = await fetchConversations(userId);
+      if (sequence !== listSequence) return;
+      sessions = mergeConversationList(sessions, rows);
+      persist(); renderSessions();
+    } catch { /* Sidebar availability never blocks current chat. */ }
+  }
+  async function selectSession(session) {
+    if (busy) return;
+    const sequence = ++historySequence, cid = session.serverConversationId || session.conversationId;
+    activeId = session.id; session.historyError = false; session.historyLoading = Boolean(cid);
+    persist(); render(); closeNav();
+    if (!cid) return;
+    try {
+      const rows = await fetchConversationMessages(cid, userId);
+      if (sequence !== historySequence || current()?.id !== session.id) return;
+      session.messages = restoreConversationMessages(rows, session.messages, session.conversationId);
+      session.messages.forEach(m => { m.citations = validCitations(m.citations); });
+      session.historyLoaded = true; session.historyLoading = false;
+      persist(); render(); await refreshPending(session);
+    } catch {
+      if (sequence !== historySequence || current()?.id !== session.id) return;
+      session.historyLoading = false; session.historyError = true;
+      render();
     }
   }
   // Build a small, safe Markdown subset from DOM text nodes. Model and user
@@ -385,6 +416,9 @@ import { renderOrderSelector, validateSelector } from './order-selector.js';
     $("messages").hidden = !session.messages.length;
     $("messages").replaceChildren();
     session.messages.forEach(message => renderMessage(message, session));
+    $('historyState').hidden = !session.historyError && !session.historyLoading && !(session.serverConversationId && !session.conversationId);
+    $('historyStateText').textContent = session.serverConversationId && !session.conversationId ? '此会话标识超出当前浏览器续聊范围，可查看原文。' : session.historyLoading ? '正在加载历史原文…' : '历史暂未加载成功，已保留当前内容。';
+    $('retryHistory').hidden = !session.historyError;
     if (session.messages.length) scrollToBottom(true);
     else $("chatScroll").scrollTop = 0;
     syncControls();
@@ -396,7 +430,9 @@ import { renderOrderSelector, validateSelector } from './order-selector.js';
     }
   }
   function syncControls() {
-    $("sendButton").disabled = !busy && (!$("messageInput").value.trim() || Boolean(current()?.pendingOrder));
+    const session = current();
+    const unavailable = session?.historyLoading || ((session?.conversationId || session?.serverConversationId) && !session?.historyLoaded) || (session?.serverConversationId && !session?.conversationId);
+    $("sendButton").disabled = !busy && (!$("messageInput").value.trim() || Boolean(session?.pendingOrder) || Boolean(unavailable));
     $("messageInput").placeholder = current()?.pendingOrder ? '请先选择订单，或取消后继续咨询' : '描述您的购物问题';
     $("sendButton").classList.toggle("stopping", busy);
     $("sendButton").type = busy ? "button" : "submit";
@@ -437,6 +473,7 @@ import { renderOrderSelector, validateSelector } from './order-selector.js';
     text = text.trim();
     if (text.length > 8000) { notify("单条消息请控制在8000字以内。"); return; }
     const session = current();
+    if (session.historyLoading || ((session.conversationId || session.serverConversationId) && !session.historyLoaded) || (session.serverConversationId && !session.conversationId)) return;
     if (!resume && session.pendingOrder) { notify('请先选择订单或取消本次选择。'); return; }
     const history = historyFor(session);
     const turnId = uid();
@@ -446,7 +483,6 @@ import { renderOrderSelector, validateSelector } from './order-selector.js';
     if (!session.messages.length) session.title = Array.from(text).slice(0, 20).join("");
     if (!resume) session.messages.push(user, assistant);
     else { assistant.status = 'pending'; assistant.text = ''; assistant.citations = []; assistant.actions = []; assistant.orderSelector = null; }
-    session.messages = session.messages.slice(-200);
     busy = true;
     controller = new AbortController();
     const requestController = controller;
@@ -504,7 +540,11 @@ import { renderOrderSelector, validateSelector } from './order-selector.js';
             if ((session.conversationId && payload.conversation_id !== session.conversationId) ||
                 (resume && payload.turn_id !== resume.selector.turn_id)) throw new Error('回复所属会话或运行不匹配。');
             session.conversationId = payload.conversation_id;
+            session.serverConversationId = String(payload.conversation_id);
+            session.historyLoaded = true;
             assistant.workflowTurnId = payload.turn_id;
+            if (!resume) user.workflowTurnId = payload.turn_id;
+            void refreshConversations();
             persist();
           } else if (event === 'workflow') {
             if (typeof payload.node !== 'string' || !['enter', 'exit'].includes(payload.phase)) throw new Error('工作流状态格式异常。');
@@ -592,6 +632,7 @@ import { renderOrderSelector, validateSelector } from './order-selector.js';
       render();
       scrollToBottom();
       $("messageInput").focus({ preventScroll: true });
+      void refreshConversations();
     }
   }
   async function resumeOrder(session, message, selection) {
@@ -647,6 +688,7 @@ import { renderOrderSelector, validateSelector } from './order-selector.js';
     } catch (error) { if (checkResult) notify(error.message); }
   }
   $("chatForm").addEventListener("submit", (event) => { event.preventDefault(); void send($("messageInput").value); });
+  $('retryHistory').addEventListener('click', () => { void selectSession(current()); });
   $("sendButton").addEventListener("click", () => { if (busy) controller?.abort(); });
   $("messageInput").addEventListener("input", () => {
     $("messageInput").style.height = "40px";
@@ -662,7 +704,7 @@ import { renderOrderSelector, validateSelector } from './order-selector.js';
   });
   $("newChat").addEventListener("click", () => {
     if (busy) return;
-    if (current().messages.length) newSession();
+    if (current().messages.length || current().conversationId || current().serverConversationId) newSession();
     persist(); render(); closeNav();
     $("messageInput").focus();
   });
@@ -687,4 +729,4 @@ import { renderOrderSelector, validateSelector } from './order-selector.js';
   $('closeSource').addEventListener('click', () => $('sourceDialog').close());
   $('sourceDialog').addEventListener('close', () => { sourceView++; });
   window.matchMedia("(max-width: 760px)").addEventListener("change", syncNavAccess);
-  restore(); render(); syncNavAccess(); void checkService(); void refreshPending(current());
+  restore(); render(); syncNavAccess(); void checkService(); void refreshConversations(); void selectSession(current());

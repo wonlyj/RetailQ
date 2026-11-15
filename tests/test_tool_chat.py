@@ -49,15 +49,15 @@ def test_sse_logistics_persisted_roundtrip(test_database):
         assert events[1][1]['status'] == 'running' and events[2][1]['status'] == 'completed'
         cid = events[0][1]['conversation_id']
         records = repo.load_messages(cid,'alice')
-        assert [r.role for r in records] == ['user','assistant','tool','assistant']
-        assert records[1].tool_calls[0]['id'] == records[2].tool_call_id == 'call_1'
-        assert json.loads(records[2].content)['data']['order_id'] == '1001'
+        assert [r.role for r in records] == ['user','assistant']
+        from retailq.conversation_context.audit import ReceiptAudit
+        assert ReceiptAudit(test_database).load(cid,'alice','call_1')['data']['order_id']=='1001'
         upstream.calls = []
         upstream.selection_reason = 'stop'
         second = client.post('/api/chat/stream',json={'message':'刚才订单号','conversation_id':cid,'user_id':'alice'})
         assert parse_sse(second.text)[-1][0] == 'done'
         wire = upstream.requests[5][0]['messages']
-        assert [m['role'] for m in wire] == ['system','user','assistant','tool','assistant','user','system']
+        assert [m['role'] for m in wire] == ['system','user','assistant','tool','assistant','user','user']
         assert repo.load_messages(cid,'alice')[-1].role == 'assistant'
         assert client.post('/api/chat/stream',json={'message':'偷看','conversation_id':cid,'user_id':'bob'}).status_code == 404
 
@@ -71,13 +71,14 @@ def test_case_distinct_call_ids_keep_separate_read_receipts(test_database):
         upstream.calls = [wire_call('query_logistics',{'order_id':'1001'},'CALL_1')]
         second = parse_sse(client.post('/api/chat/stream',json={'message':'再查物流1001','user_id':'alice','conversation_id':cid}).text)
         assert second[-1] == ('done',{'finish_reason':'stop'})
-        receipts = {r.tool_call_id:json.loads(r.content) for r in repo.load_messages(cid,'alice') if r.role=='tool'}
+        from retailq.conversation_context.audit import ReceiptAudit
+        receipts = {key:ReceiptAudit(test_database).load(cid,'alice',key) for key in ('call_1','CALL_1')}
         assert set(receipts) == {'call_1','CALL_1'}
         assert receipts['call_1']['data']['order_id'] == '1001'
         assert receipts['CALL_1']['data']['order_id']=='1001'
         # append_message's duplicate check must use the same exact comparison.
         repo.append_message(cid,'alice','tool','{"ok":false}',None,'CaLl_1')
-        assert len([r for r in repo.load_messages(cid,'alice') if r.role=='tool'])==3
+        assert len([r for r in repo.load_messages(cid,'alice') if r.role=='tool'])==1
 
 
 @pytest.mark.parametrize('reason',['content_filter','unexpected_reason'])
@@ -88,7 +89,9 @@ def test_abnormal_finish_is_error_and_never_persisted_as_answer(test_database,re
         assert events[-1][0]=='error'
         assert not any(name=='done' for name,_ in events)
         cid=events[0][1]['conversation_id']
-        assert [r.role for r in ChatRepository(test_database).load_messages(cid,'alice')]==['user','assistant','tool']
+        assert [r.role for r in ChatRepository(test_database).load_messages(cid,'alice')]==['user']
+        from retailq.conversation_context.audit import ReceiptAudit
+        assert ReceiptAudit(test_database).load(cid,'alice','call_1')['ok'] is True
 
 
 @pytest.mark.parametrize('case',['multiple','invalid','unknown','no_tool','length','eof','second_tool','final_commit'])
@@ -166,9 +169,11 @@ async def test_disconnect_after_query_receipt_and_concurrent_409(test_database):
                 async with asyncio.timeout(3):
                     while True:
                         rows=await asyncio.to_thread(repo.load_messages,cid,'alice')
-                        if any(r.role=='tool' for r in rows): break
+                        from retailq.conversation_context.audit import ReceiptAudit
+                        receipt=await asyncio.to_thread(ReceiptAudit(test_database).load,cid,'alice','call_1')
+                        if receipt is not None: break
                         await asyncio.sleep(0.01)
-                assert [r.role for r in rows]==['user','assistant','tool']
-                assert json.loads(rows[-1].content)['data']['order_id']=='1001'
+                assert [r.role for r in rows]==['user']
+                assert receipt['data']['order_id']=='1001'
         finally:
             upstream.release.set()

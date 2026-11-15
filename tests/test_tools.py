@@ -80,8 +80,13 @@ async def test_faq_and_late_ticket_commit(test_database, monkeypatch):
     from retailq.tools.runtime import ToolContext, build_registry
     import time
     repo = ChatRepository(test_database,faq_search=lambda keyword:([{'id':1,'question':'退货政策','answer':'演示规则。','category':'售后'}] if keyword=='退货政策' else []))
-    cid = repo.start_turn('alice', None, [], '配送延迟请投诉')
-    repo.append_message(cid,'alice','assistant',None,[{'id':'call_1','type':'function','function':{'name':'create_ticket','arguments':'{}'}}])
+    from retailq.workflow.repository import WorkflowRepository
+    from retailq.schemas import ChatRequest
+    workflow=WorkflowRepository(test_database)
+    turn=workflow.start_turn(ChatRequest(user_id='alice',message='配送延迟请投诉'))
+    final=workflow.finalize(turn,{'user_id':'alice','answer':'请选择','status':'completed','actions':['ticket']})
+    claim=workflow.claim_action(turn.conversation_id,'alice',final.actions[0]['action_id'],'配送延迟','投诉')
+    cid,call_id=turn.conversation_id,claim['tool_call_id']
     original = repo.create_ticket
     attempts = 0
     def slow(*args):
@@ -90,15 +95,16 @@ async def test_faq_and_late_ticket_commit(test_database, monkeypatch):
         time.sleep(0.08)
         return original(*args)
     monkeypatch.setattr(repo,'create_ticket',slow)
-    registry = build_registry(repo, ToolContext(cid,'alice','call_1'), Settings(_env_file=None,tool_timeout_seconds=0.01))
-    unknown = await registry.execute({'name':'create_ticket','args':{'description':'配送延迟','ticket_type':'投诉'},'id':'call_1'})
+    registry = build_registry(repo, ToolContext(cid,'alice',call_id), Settings(_env_file=None,tool_timeout_seconds=0.01))
+    unknown = await registry.execute({'name':'create_ticket','args':{'description':'配送延迟','ticket_type':'投诉'},'id':call_id})
     assert unknown.payload['error']['code'] == 'outcome_unknown'
     assert unknown.receipt_state == 'pending'
     await registry.drain()
     records = repo.load_messages(cid,'alice')
     receipts = [r for r in records if r.role=='tool']
-    assert attempts == 1 and len(receipts) == 1
-    assert json.loads(receipts[0].content)['ok'] is True
+    assert attempts == 1 and len(receipts) == 0
+    from retailq.conversation_context.audit import ReceiptAudit
+    assert ReceiptAudit(test_database).load(cid,'alice',call_id)['ok'] is True
     registry.settings = Settings(_env_file=None, tool_timeout_seconds=1)
     hit = await registry.execute({'name':'query_faq','args':{'keyword':'退货政策'},'id':'faq_1'})
     miss = await registry.execute({'name':'query_faq','args':{'keyword':'邮费'},'id':'faq_2'})

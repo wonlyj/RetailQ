@@ -57,3 +57,22 @@ async def test_final_http_body_guard_checks_serialized_content_before_send():
         with pytest.raises(ServiceError) as exc:
             await capture_context_request(request)
     assert exc.value.code=='input_budget_exceeded'
+
+
+@pytest.mark.anyio
+async def test_invalid_agent_control_has_raw_diagnostic_before_rejection(caplog):
+    from unittest.mock import AsyncMock
+    from langchain_core.messages import AIMessage
+    from retailq.config import Settings
+    from retailq.gateway import OpenAIModelGateway
+    from retailq.errors import ServiceError
+    gateway=OpenAIModelGateway(Settings(_env_file=None,openai_api_key='synthetic-secret',openai_model='test'))
+    gateway.select_tool=AsyncMock(return_value=AIMessage(content='{"actions":["none"]}'))
+    try:
+        with caplog.at_level('INFO',logger='retailq.context'),pytest.raises(ServiceError):
+            await gateway.decide_agent([],[],max_tokens=200)
+        rows=[json.loads(r.message) for r in caplog.records if r.name=='retailq.context']
+        assert rows[-1]['event']=='model_control_result'
+        assert rows[-1]['content']=='{"actions":["none"]}'
+        assert 'synthetic-secret' not in caplog.text
+    finally:await gateway.aclose()

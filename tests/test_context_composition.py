@@ -41,9 +41,11 @@ def test_combined_summaries_follow_current_question_and_keep_tool_graph_order():
         evidence={},dynamic_data={'stage':'decision'},current_messages=current,tool_schemas=(),estimator=estimator)
     messages=invocation.messages
     assert [m.type for m in messages].count('system')==1
-    assert messages[-4].content=='订单1001物流'
-    assert '最初用户问订单1001物流' in messages[-3].content
-    assert messages[-2].tool_calls[0]['id']==messages[-1].tool_call_id=='now'
+    assert messages[-5].content=='订单1001物流'
+    assert '最初用户问订单1001物流' in messages[-4].content
+    assert messages[-3].tool_calls[0]['id']==messages[-2].tool_call_id=='now'
+    assert messages[-1].type=='human' and '[workflow_decision]' in messages[-1].content
+    assert '不要写最终答复' in messages[-1].content
     assert current[0].content=='当前原话'
 
 

@@ -76,3 +76,11 @@ async def capture_context_request(request):
     if cost+output+budget['breakdown']['safety']>budget['window_tokens']:
         raise ServiceError('input_budget_exceeded',422,'实际模型上下文超出窗口预算。')
     _log(event,invocation,conversation_id=cid,turn_id=turn_id,messages=messages,tools=tools,cost=cost)
+
+
+def log_control_result(response):
+    context=_invocation.get()
+    _,cid,turn_id,_=context if context is not None else (None,None,None,None)
+    logger.info(json.dumps({'event':'model_control_result','conversation_id':cid,'turn_id':turn_id,
+        'content':response.content,'tool_calls':response.tool_calls,
+        'finish_reason':response.response_metadata.get('finish_reason'),'usage':response.usage_metadata},ensure_ascii=False))

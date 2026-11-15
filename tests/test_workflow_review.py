@@ -100,6 +100,8 @@ async def test_cancel_during_new_turn_commit_keeps_ref_for_terminal_cleanup():
         def mark_terminal(self,ref,status,code):terminal.append((ref.turn_id,status))
     repo=Repository();runtime=SimpleNamespace(repository=repo,chat_repository=repo,gateway=None,
         settings=Settings(_env_file=None),coordinator=None)
+    from retailq.conversation_context.tokens import TokenEstimator
+    runtime.context=SimpleNamespace(estimator=TokenEstimator(runtime.settings))
     service=WorkflowChatService(runtime)
     task=asyncio.create_task(service.prepare(ChatRequest(user_id='alice',message='hello')))
     try:
@@ -138,15 +140,23 @@ async def test_long_history_drops_old_turns_for_current_stage_and_evidence(knowl
         def graph_for(self,turn):return None
         async def snapshot(self,cid):return SimpleNamespace(interrupts=(),values={},next=())
         async def rebase(self,*args):return {}
-    service=WorkflowChatService(Runtime())
-    turn=await service.prepare(ChatRequest(user_id='alice',conversation_id=1,message='当前短问题'))
-    state={'raw_question':'当前短问题','messages':turn.prepared.messages}
+    from retailq.conversation_context.tokens import TokenEstimator
+    from retailq.conversation_context.composition import standalone_projection,encode_projection
+    from retailq.tools.runtime import build_registry,ToolContext
+    settings=Settings(_env_file=None,context_window_tokens=18000)
+    history=[message for _ in range(300) for message in (HumanMessage(content='hello'),AIMessage(content='world'))]
+    state={'raw_question':'当前短问题','messages':[*history,HumanMessage(content='当前短问题')]}
+    projection=standalone_projection(state,settings,TokenEstimator(settings))
+    state['context_projection']=encode_projection(projection)
+    assert len(projection.layer1_messages)+len(projection.layer2_messages)<len(history)
     if knowledge:
-        evidence=EvidenceSteps(lambda q:retrieval(1),SimpleNamespace(allows=lambda r:True),Runtime.settings)
+        evidence=EvidenceSteps(lambda q:retrieval(1),SimpleNamespace(allows=lambda r:True),settings)
         state={**state,**await evidence.retrieve(state)}
         state={**state,**await evidence.gate(state)}
-    result=await run_bare_agent(state,AgentSteps(Runtime.gateway,turn.registry,Runtime.settings,lambda e:None))
+    registry=build_registry(None,ToolContext(1,'alice'),settings)
+    result=await run_bare_agent(state,AgentSteps(Runtime.gateway,registry,settings,lambda e:None))
     assert result['status']=='completed' and result['answer'].startswith('已答')
+    assert len(state['messages'])==601 and state['messages'][0].content=='hello'
 
 
 @pytest.mark.anyio

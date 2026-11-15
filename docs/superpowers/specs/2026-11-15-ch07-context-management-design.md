@@ -172,3 +172,7 @@ Context7 + 本地锁定环境核对：LangGraph 1.2.20、langchain-core 1.6.13�
 - https://fastapi.tiangolo.com/reference/apirouter/
 
 部分 Context7 库版本索引没有项目精确版本号，因此选择最新官方参考并核对当前环境公开签名；不能据此宣称所有供应商 wire 行为都已验证。涉及新增 API 用法时继续先查 Context7。
+
+## 2026-11-15 执行中获批修订
+
+用户明确“允许追加阶段交接提示（推荐）”：当前ReAct工具对后可加一条简短非system控制阶段提示，完整State和固定system/tools前缀不变；提示占用计入预算，实测新增99 token，最坏预留2487仍在2500内，演示基线不变。分类阶段在原合并资料块标题中明确只做intent/confidence JSON，保留同一消息数与JSON数据体；真实失败样例及8类标注验证通过。

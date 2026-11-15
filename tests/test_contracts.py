@@ -9,7 +9,7 @@ def test_defaults_and_env_priority(tmp_path, monkeypatch):
     env.write_text("OPENAI_MODEL=from-file\nOPENAI_API_KEY=super-secret\n", encoding="utf-8")
     monkeypatch.setenv("OPENAI_MODEL", "from-env")
     settings = Settings(_env_file=env)
-    assert settings.input_budget == 6656
+    assert settings.input_budget == 131072-2000-300
     assert settings.structured_output_method == "json_mode"
     assert settings.openai_model == "from-env"
     assert "super-secret" not in repr(settings)

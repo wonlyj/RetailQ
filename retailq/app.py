@@ -158,11 +158,31 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"status":"ok","model_configured":settings.is_ready,"database_configured":settings.is_database_configured}
 
     @application.get('/api/workflow/identity')
-    async def workflow_identity(request: Request):
+    async def workflow_identity(request: Request,conversation_id:int|None=None,user_id:str|None=None):
         require_console_local(request)
         service=request.app.state.chat_service
         if service is None:raise ServiceError('workflow_unavailable',503,'工作流服务尚未就绪。')
-        return {'database_identity':service.runtime.identity}
+        from dataclasses import asdict
+        from retailq.conversation_context.tokens import calculate_budget
+        from retailq.conversation_context.repository import ContextRepository
+        from hashlib import sha256
+        import json
+        runtime=service.runtime
+        value={'database_identity':runtime.identity,'model':settings.openai_model,
+            'context_config':{'window':settings.context_window_tokens,'output':settings.max_output_tokens,
+                'input':settings.max_user_input_tokens,'steps':settings.workflow_max_tool_steps,
+                'tool_result':settings.tool_result_max_tokens,'top_k':settings.knowledge_top_k},
+            'initial_budget':asdict(calculate_budget(settings,static_prefix_tokens=runtime.context.static_prefix_tokens))}
+        if conversation_id is not None:
+            if not user_id:raise ServiceError('user_id_required',422,'请提供会话身份。')
+            snap=await asyncio.to_thread(ContextRepository(runtime.repository.database).load_snapshot,conversation_id,user_id)
+            checkpoint=await runtime.snapshot(conversation_id)
+            value['context_audit']={'summary_upto_msg_id':snap.summary_upto_msg_id,'layer1_from_msg_id':snap.layer1_from_msg_id,
+                'summaries':[asdict(s) for s in snap.summaries],
+                'checkpoint':{'id':(checkpoint.config or {}).get('configurable',{}).get('checkpoint_id'),
+                    'messages':[{'id':m.id,'type':m.type,'sha256':sha256(json.dumps(m.content,ensure_ascii=False,sort_keys=True).encode('utf-8')).hexdigest()}
+                                for m in checkpoint.values.get('messages',[])]}}
+        return value
 
     @application.post("/api/after-sales/extract", response_model=AfterSalesResult)
     async def extract_after_sales(

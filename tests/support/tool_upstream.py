@@ -28,14 +28,16 @@ class ControlledToolUpstream:
             body = await request.json()
             self.requests.append((body,dict(request.headers)))
             workflow='[workflow_agent]' in body['messages'][0].get('content','')
+            data_index=next((i for i in range(len(body['messages'])-1,-1,-1) if (body['messages'][i].get('content') or '').startswith('[context_data]')),None)
+            context=json.loads(body['messages'][data_index]['content'].split('\n',1)[1]) if data_index is not None else None
             if '[workflow_resolve]' in body['messages'][0].get('content',''):
                 return {'id':'resolve','object':'chat.completion','created':0,'model':'test-model',
-                        'choices':[{'index':0,'message':{'role':'assistant','content':json.dumps({'resolved_question':next(m['content'] for m in reversed(body['messages']) if m['role']=='user')},ensure_ascii=False)},'finish_reason':'stop'}]}
+                        'choices':[{'index':0,'message':{'role':'assistant','content':json.dumps({'resolved_question':body['messages'][context['current_question_index']]['content'] if context else next(m['content'] for m in reversed(body['messages']) if m['role']=='user')},ensure_ascii=False)},'finish_reason':'stop'}]}
             if '[workflow_intent]' in body['messages'][0].get('content',''):
                 return {'id':'intent','object':'chat.completion','created':0,'model':'test-model',
                         'choices':[{'index':0,'message':{'role':'assistant','content':'{"intent":"物流","confidence":0.9}'},'finish_reason':'stop'}]}
             if not body.get('stream'):
-                current=max(i for i,m in enumerate(body['messages']) if m['role']=='user')
+                current=data_index if data_index is not None else max(i for i,m in enumerate(body['messages']) if m['role']=='user')
                 receipts=[m for m in body['messages'][current+1:] if m['role']=='tool']
                 calls=[] if workflow and receipts else self.calls
                 message = {'role':'assistant','content':'' if calls else ('{"actions":[]}' if workflow else '无需查询。')}

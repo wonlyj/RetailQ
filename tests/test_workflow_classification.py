@@ -1,4 +1,5 @@
 import pytest
+import json
 from langchain_core.messages import HumanMessage
 from retailq.config import Settings
 from retailq.errors import ServiceError
@@ -27,7 +28,8 @@ async def test_classifier_uses_one_model_request_and_charges_shared_budget():
     from retailq.workflow.classification import IntentClassifier
     class Gateway:
         async def classify_intent(self,messages,*,max_tokens,**kwargs):
-            assert max_tokens == 256 and [m for m in messages if m.type=='human'][-1].content == '你好'
+            data=json.loads(messages[-1].content.split('\n',1)[1])
+            assert max_tokens == 256 and messages[data['current_question_index']].content == '你好'
             return parse_intent('{"intent":"闲聊","confidence":0.9}'), UsageCharge(25,10,'provider')
     classifier = IntentClassifier(Gateway(),Settings(_env_file=None))
     result = await classifier.classify({'messages':[HumanMessage(content='你好')],'raw_question':'你好'})
@@ -52,12 +54,12 @@ async def test_followup_classification_closes_context_with_current_role_instruct
     from retailq.workflow.classification import IntentClassifier
     class Gateway:
         async def classify_intent(self,messages,*,max_tokens,**kwargs):
-            assert isinstance(messages[-1],SystemMessage)
-            assert '只输出' in messages[-1].content and 'intent' in messages[-1].content
+            assert isinstance(messages[0],SystemMessage)
+            assert '只输出' in messages[0].content and 'intent' in messages[0].content
             assert any(m.type=='ai' and 'T_DEMO' in m.content for m in messages)
             return parse_intent('{"intent":"售后","confidence":0.9}'),None
     result=await IntentClassifier(Gateway(),Settings(_env_file=None)).classify({'raw_question':'刚才工单编号是什么？',
-        'messages':[AIMessage(content='已确认工单T_DEMO'),HumanMessage(content='刚才工单编号是什么？')]})
+        'messages':[HumanMessage(content='工单信息'),AIMessage(content='已确认工单T_DEMO'),HumanMessage(content='刚才工单编号是什么？')]})
     assert result['route']=='core'
 
 

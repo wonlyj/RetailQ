@@ -65,19 +65,21 @@ def test_faq_search_is_an_injected_semantic_boundary(test_database):
 
 
 def pending_ticket(repository):
-    cid = repository.start_turn('alice', None, [], '订单1001延迟，请投诉')
-    call = {'id': 'ticket_call_1', 'type': 'function', 'function': {
-        'name': 'create_ticket', 'arguments': json.dumps({'description': '订单1001延迟', 'ticket_type': '投诉'}, ensure_ascii=False)}}
-    repository.append_message(cid, 'alice', 'assistant', None, [call])
-    return cid
+    from retailq.workflow.repository import WorkflowRepository
+    from retailq.schemas import ChatRequest
+    workflow=WorkflowRepository(repository.database)
+    turn=workflow.start_turn(ChatRequest(user_id='alice',message='订单1001延迟，请投诉'))
+    final=workflow.finalize(turn,{'user_id':'alice','answer':'请选择','status':'completed','actions':['ticket']})
+    claim=workflow.claim_action(turn.conversation_id,'alice',final.actions[0]['action_id'],'订单1001延迟','投诉')
+    return turn.conversation_id,claim['tool_call_id']
 
 
 def test_ticket_commit_receipt_atomic_and_repeat_safe(repository, test_database):
-    cid = pending_ticket(repository)
-    result = repository.create_ticket(cid, 'alice', '订单1001延迟', '投诉', 'ticket_call_1')
+    cid,call_id = pending_ticket(repository)
+    result = repository.create_ticket(cid, 'alice', '订单1001延迟', '投诉', call_id)
     assert len(result['ticket_no']) <= 32
     assert result['status'] == '待处理'
-    again = repository.create_ticket(cid, 'alice', '订单1001延迟', '投诉', 'ticket_call_1')
+    again = repository.create_ticket(cid, 'alice', '订单1001延迟', '投诉', call_id)
     assert again == result
     with test_database.sessions() as session:
         assert session.get(Conversation, cid).status == '进行中'
@@ -85,18 +87,20 @@ def test_ticket_commit_receipt_atomic_and_repeat_safe(repository, test_database)
     from retailq.repositories import ChatRepository
     records = ChatRepository(test_database).load_messages(cid, 'alice')
     receipts = [r for r in records if r.role == 'tool']
-    assert len(receipts) == 1
-    assert json.loads(receipts[0].content)['data']['ticket_no'] == result['ticket_no']
+    assert len(receipts) == 0
+    from retailq.conversation_context.audit import ReceiptAudit
+    assert ReceiptAudit(test_database).load(cid,'alice',call_id)['data']['ticket_no']==result['ticket_no']
 
 
 def test_ticket_failure_rolls_back_both_status_and_receipt(repository, test_database):
-    cid = pending_ticket(repository)
+    cid,call_id = pending_ticket(repository)
     def fail(session):
         raise OperationalError('forced', None, Exception('password-secret'))
     event.listen(Session, 'before_commit', fail)
     try:
         with pytest.raises(ServiceError) as error:
-            repository.create_ticket(cid, 'alice', '订单1001延迟', '投诉', 'ticket_call_1')
+            repository.create_ticket(cid, 'alice', '订单1001延迟', '投诉', call_id)
+        assert error.value.status_code==503
         assert 'password-secret' not in error.value.public_message
     finally:
         event.remove(Session, 'before_commit', fail)

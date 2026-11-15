@@ -27,7 +27,7 @@ def test_extract_json_contract(expected):
 
 def test_extract_validation_and_missing_config():
     upstream = ControlledUpstream()
-    with run_server(upstream.app) as url, TestClient(create_app(settings_for(url))) as client:
+    with run_server(upstream.app) as url, TestClient(create_app(settings_for(url,context_window_tokens=8192,max_output_tokens=1024,token_safety_margin=512))) as client:
         for payload in [{"description": " "}, {"description": "字" * 8001},
                         {"description": "退款", "other": "field"}, {"description": "字" * 8000}]:
             assert client.post("/api/after-sales/extract", json=payload).status_code == 422

@@ -135,6 +135,8 @@ class OpenAIModelGateway:
 
     async def decide_agent(self, messages, tools, *, max_tokens: int, allow_tools: bool = True) -> AgentDecision:
         response = await self.select_tool(messages,tools,max_tokens=max_tokens,allow_tools=allow_tools)
+        from retailq.conversation_context.logging import log_control_result
+        log_control_result(response)
         actions = () if response.tool_calls else parse_actions(response.content)
         return AgentDecision(response,actions,usage_charge(response.usage_metadata))
 

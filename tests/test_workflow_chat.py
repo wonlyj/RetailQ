@@ -18,7 +18,10 @@ def test_local_readonly_identity_exposes_only_database_digest(test_database,tmp_
         base_url='http://127.0.0.1',client=('127.0.0.1',50000)) as client:
         response=client.get('/api/workflow/identity')
         assert response.status_code==200
-        assert response.json()=={'database_identity':client.app.state.chat_service.runtime.identity}
+        value=response.json()
+        assert value['database_identity']==client.app.state.chat_service.runtime.identity
+        assert set(value)=={'database_identity','model','context_config','initial_budget'}
+        assert 'password' not in str(value) and 'api_key' not in str(value)
 
 
 def test_business_chat_uses_graph_tools_then_real_stream(test_database,tmp_path):

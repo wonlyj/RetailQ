@@ -1,5 +1,6 @@
 # RetailQ · 客服聊天工具链
 
+第七章加入当前会话三层上下文、异步追加摘要和服务端会话侧栏。默认窗口131072，18000为级联演示；已有.env旧8192需按[第七章人工指南](docs/ch07-manual-acceptance.md)显式配置。[设计与实现](docs/ch07-context-management.md)、[验证记录](docs/ch07-evaluation.md)。
 当前提供客服聊天、Milvus Standalone 混合知识检索和[知识审核工作台](docs/ch03-knowledge-console.md)：使用 BGE-M3 向量与 Milvus 原生中文 BM25 召回、RRF 融合及 bge-reranker-v2-m3 重排，回答可查看引用来源。页面入口 `/knowledge`。第四章真实四策略评估已完成，结果和已发现的口语问法误拒问题见[评估说明](docs/ch04-evaluation.md)；人工体验反馈仍待收集。
 
 Python 3.12 + FastAPI + SQLAlchemy + Docker MySQL + LangChain + LangGraph。第六章先做指代消解/口语归一，再用默认大模型识别八类意图；退款退货与售后强制先拿订单，再检索政策，最后交主力Agent判断。缺订单号在原轮中断，聊天卡片点选后恢复。保留真正流式答复及AsyncSqliteSaver持久化。[第六章启动与浏览器验收](docs/ch06-manual-acceptance.md)、[架构](docs/ch06-router.md)、[评估](docs/ch06-evaluation.md)。

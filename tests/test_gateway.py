@@ -55,7 +55,7 @@ async def test_chat_completions_contract():
             body, headers = upstream.requests[0]
             assert headers["authorization"] == "Bearer fixture-secret"
             assert body["model"] == "test-model" and body["stream"] is True
-            assert body.get("max_completion_tokens", body.get("max_tokens")) == 1024
+            assert body.get("max_completion_tokens", body.get("max_tokens")) == 2000
             assert "tools" not in body and "tool_choice" not in body
         finally:
             await gateway.aclose()

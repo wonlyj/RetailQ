@@ -1,20 +1,31 @@
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env", env_file_encoding="utf-8", extra="ignore", hide_input_in_errors=True,
+        env_file=".env", env_file_encoding="utf-8", extra="ignore", hide_input_in_errors=True, populate_by_name=True,
     )
     openai_base_url: str = Field(default="", repr=False)
     openai_api_key: SecretStr = Field(default=SecretStr(""), repr=False)
     openai_model: str = ""
-    context_window_tokens: int = Field(default=8192, gt=0)
-    max_output_tokens: int = Field(default=1024, gt=0)
-    token_safety_margin: int = Field(default=512, ge=0)
+    context_window_tokens: int = Field(default=131072, gt=0, validation_alias=AliasChoices('MODEL_CONTEXT_WINDOW', 'CONTEXT_WINDOW_TOKENS'))
+    max_output_tokens: int = Field(default=2000, gt=0)
+    token_safety_margin: int = Field(default=300, ge=0)
+    max_user_input_tokens: int = Field(default=2000, gt=0)
+    tool_result_max_tokens: int = Field(default=1200, gt=0)
+    context_static_reserve: int = Field(default=2500, ge=0)
+    context_evidence_per_chunk_tokens: int = Field(default=200, gt=0)
+    context_summary_reserve: int = Field(default=500, ge=0)
+    context_tool_call_tokens: int = Field(default=150, gt=0)
+    context_keep_turns: int = Field(default=20, gt=0)
+    context_chinese_token_ratio: float = Field(default=1.5, gt=0)
+    context_ascii_chars_per_token: float = Field(default=3, gt=0)
+    context_summary_timeout_seconds: float = Field(default=30, gt=0)
+    context_summary_shutdown_seconds: float = Field(default=5, ge=0)
     structured_output_method: Literal["json_mode", "json_schema"] = "json_mode"
     model_timeout_seconds: float = Field(default=60, gt=0)
     mysql_host: str = "127.0.0.1"
@@ -25,7 +36,7 @@ class Settings(BaseSettings):
     mysql_root_password: SecretStr = Field(default=SecretStr(""), repr=False)
     tool_timeout_seconds: float = Field(default=5, gt=0)
     tool_read_retries: int = Field(default=1, ge=0, le=1)
-    workflow_max_tool_steps: int = Field(default=4, gt=0, le=32)
+    workflow_max_tool_steps: int = Field(default=3, gt=0, le=32, validation_alias=AliasChoices('MAX_AGENT_STEPS', 'WORKFLOW_MAX_TOOL_STEPS'))
     workflow_max_model_calls: int = Field(default=6, gt=0, le=64)
     workflow_turn_timeout_seconds: float = Field(default=120, gt=0, le=600)
     workflow_max_total_tokens: int = Field(default=65536, gt=0)
@@ -53,7 +64,7 @@ class Settings(BaseSettings):
     rag_confidence_path: str = 'artifacts/knowledge/rag-confidence.json'
     knowledge_schedule_enabled: bool = False
     knowledge_data_dir: str = 'artifacts/knowledge'
-    knowledge_top_k: int = Field(default=3,ge=1,le=20)
+    knowledge_top_k: int = Field(default=5,ge=1,le=20, validation_alias=AliasChoices('RERANK_TOP_K', 'KNOWLEDGE_TOP_K'))
     knowledge_min_score: float = Field(default=0.0,ge=-1,le=1)
     knowledge_chunk_target: int = Field(default=600,gt=0)
     knowledge_chunk_overlap: int = Field(default=100,ge=0)

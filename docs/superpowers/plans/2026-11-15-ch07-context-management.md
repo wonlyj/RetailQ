@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-11-15-ch07-context-management-design.md`（2026-11-15 用户明确批准）。
 
-**Status:** 计划已编写并完成作者自审；等待用户计划确认。沿用 RetailQ 已选择的 Native 方式。所有未勾选步骤和 Expected 均是未来实施标准，绝不是已经通过的结果。
+**Status:** 2026-11-15 用户确认计划并选择 Native，进入逐任务实施。用户授权生成桌面 Markdown 人工验收指南，前端网页由用户执行后反馈；未反馈不记 GUI 通过。所有未勾选步骤和 Expected 均是未来实施标准，绝不是已经通过的结果。
 
 ## Global Constraints
 
@@ -66,7 +66,7 @@ PowerShell 从 `D:\AI-Agent\RetailQ` 执行，解释器固定 `.\.venv\Scripts\p
 
 **Interfaces:** `TokenEstimator(settings).text(value: str) -> int`、`.messages(messages, tool_schemas=()) -> int`；`calculate_budget(settings, *, static_prefix_tokens: int, summary_tokens: int = 0) -> ContextBudget`；`validate_context_budget(budget: ContextBudget) -> None`（不足抛 context_budget_insufficient，文案含“上下文预算不足”）。原 `estimate_tokens(messages, *, settings=None)` 作为统一估算器的兼容入口，旧调用签名可继续使用，新运行时必须传实际 settings。
 
-- [ ] **Step 1 — 查文档并写红测试。** 先核对 Pydantic Settings AliasChoices 的源优先级/本地 2.16.1 行为。新环境名优先于同一来源的旧名：MODEL_CONTEXT_WINDOW→context_window_tokens（旧 CONTEXT_WINDOW_TOKENS），MAX_AGENT_STEPS→workflow_max_tool_steps（旧 WORKFLOW_MAX_TOOL_STEPS），RERANK_TOP_K→knowledge_top_k（旧 KNOWLEDGE_TOP_K）；构造参数旧字段仍有效。测试无 .env 默认为 window=131072/output=2000/input=2000/steps=3/result=1200/topk=5/safety=300；固定预留 static=2500/evidence_per_chunk=200/summary=500/call=150/keep_turns=20/中文1.5/ASCII每3字。断言：
+- [x] **Step 1 — 查文档并写红测试。** 先核对 Pydantic Settings AliasChoices 的源优先级/本地 2.16.1 行为。新环境名优先于同一来源的旧名：MODEL_CONTEXT_WINDOW→context_window_tokens（旧 CONTEXT_WINDOW_TOKENS），MAX_AGENT_STEPS→workflow_max_tool_steps（旧 WORKFLOW_MAX_TOOL_STEPS），RERANK_TOP_K→knowledge_top_k（旧 KNOWLEDGE_TOP_K）；构造参数旧字段仍有效。测试无 .env 默认为 window=131072/output=2000/input=2000/steps=3/result=1200/topk=5/safety=300；固定预留 static=2500/evidence_per_chunk=200/summary=500/call=150/keep_turns=20/中文1.5/ASCII每3字。断言：
 
 ```python
 b = calculate_budget(demo_settings, static_prefix_tokens=2400)
@@ -77,10 +77,10 @@ assert calculate_budget(demo_settings, static_prefix_tokens=2400, summary_tokens
 # 8192 自检不足；混合中文/数字/JSON、tool schema/call id/role 包装均计数。
 ```
 
-- [ ] **Step 2 — 跑红。** `.\.venv\Scripts\python.exe -m pytest tests/test_context_budget.py -q`；预期新预算/别名断言失败，记录实际失败，不把外部数据库故障算红。
-- [ ] **Step 3 — 实现预算与输入估算。** 配置均可调整，H/L1/L2 按设计公式计算，不能存成常量；startup 检查放运行时而不是让所有旧模块构造 Settings 就崩。兼容入口计数正文与完整协议结构，同一个 settings 用同一个计数口径。把新增环境名加入测试 clean_environment；不修改未授权的密钥或模型。
-- [ ] **Step 4 — 跑绿并校准。** 上述测试及 `tests/test_context.py tests/test_tool_context.py tests/test_workflow_budget.py` 通过。冻结至少 16 个纯合成中文/ASCII/订单号/JSON/工具配对样例；实现 `python -m scripts.calibrate_context_tokens --output <new-dir>`，沿用已配置聊天上游，只发该固定合成数据，记录 usage 与估算，缺 usage 标未验证。调中文系数时同步重算固定开销、稳态和峰值，最终演示目标仍须成立；如实际前缀或上游支持与已批准预算矛盾，停下报证据，不改技术或隐瞒成本。实际模型窗口容量查供应商官方说明，无法确认则明确限制。
-- [ ] **Step 5 — 追记与提交。** 笔记写红绿、校准偏差及未知项；仅 stage 本任务文件与 dev-notes/ch07.md，提交 `feat: derive conversation context budgets from model window`。
+- [x] **Step 2 — 跑红。** `.\.venv\Scripts\python.exe -m pytest tests/test_context_budget.py -q`；预期新预算/别名断言失败，记录实际失败，不把外部数据库故障算红。
+- [x] **Step 3 — 实现预算与输入估算。** 配置均可调整，H/L1/L2 按设计公式计算，不能存成常量；startup 检查放运行时而不是让所有旧模块构造 Settings 就崩。兼容入口计数正文与完整协议结构，同一个 settings 用同一个计数口径。把新增环境名加入测试 clean_environment；不修改未授权的密钥或模型。
+- [x] **Step 4 — 跑绿并校准。** 上述测试及 `tests/test_context.py tests/test_tool_context.py tests/test_workflow_budget.py` 通过。冻结至少 16 个纯合成中文/ASCII/订单号/JSON/工具配对样例；实现 `python -m scripts.calibrate_context_tokens --output <new-dir>`，沿用已配置聊天上游，只发该固定合成数据，记录 usage 与估算，缺 usage 标未验证。调中文系数时同步重算固定开销、稳态和峰值，最终演示目标仍须成立；如实际前缀或上游支持与已批准预算矛盾，停下报证据，不改技术或隐瞒成本。实际模型窗口容量查供应商官方说明，无法确认则明确限制。
+- [x] **Step 5 — 追记与提交。** 笔记写红绿、校准偏差及未知项；仅 stage 本任务文件与 dev-notes/ch07.md，提交 `feat: derive conversation context budgets from model window`。
 
 ### Task 2: 双锚点、独立摘要表与事务仓储
 

@@ -17,12 +17,10 @@ class PreparedChat:
     dropped_history_messages: int
 
 
-def estimate_tokens(messages: list[BaseMessage]) -> int:
-    """Conservative UTF-8 estimate, not a provider-specific tokenizer count."""
-    return sum(len(message.content.encode("utf-8")) + 8
-               + (len(json.dumps(message.tool_calls, ensure_ascii=False).encode('utf-8')) if isinstance(message,AIMessage) and message.tool_calls else 0)
-               + (len(message.tool_call_id.encode('utf-8')) if isinstance(message,ToolMessage) else 0)
-               for message in messages)
+def estimate_tokens(messages: list[BaseMessage], *, settings: Settings | None = None) -> int:
+    """Calibrated character estimate; never a provider-specific exact count."""
+    from retailq.conversation_context.tokens import TokenEstimator
+    return TokenEstimator(settings or Settings(_env_file=None)).messages(messages)
 
 
 def require_budget(estimate: int, budget: int) -> None:
@@ -33,21 +31,22 @@ def require_budget(estimate: int, budget: int) -> None:
 def prepare_chat(request: ChatRequest, settings: Settings) -> PreparedChat:
     messages = build_chat_messages(request, load_system_prompt())
     fixed = [messages[0], messages[-1]]
-    fixed_cost = estimate_tokens(fixed)
+    fixed_cost = estimate_tokens(fixed, settings=settings)
     require_budget(fixed_cost, settings.input_budget)
     history = trim_messages(
-        messages[1:-1], max_tokens=settings.input_budget - fixed_cost, token_counter=estimate_tokens,
+        messages[1:-1], max_tokens=settings.input_budget - fixed_cost, token_counter=lambda values: estimate_tokens(values, settings=settings),
         strategy="last", allow_partial=False, start_on="human", end_on="ai",
     )
     # Trimming can leave a final user if a preceding assistant alone exceeded budget.
     # start_on/end_on enforce roles; original validated alternating history preserves pairs.
     prepared = [messages[0], *history, messages[-1]]
-    return PreparedChat(prepared, estimate_tokens(prepared), len(request.history) - len(history))
+    return PreparedChat(prepared, estimate_tokens(prepared, settings=settings), len(request.history) - len(history))
 
 
 def prepare_extraction(description: str, settings: Settings) -> list[BaseMessage]:
+    from retailq.conversation_context.tokens import TokenEstimator
     messages = build_extract_messages(description)
-    estimate = estimate_tokens(messages) + len(schema_json().encode("utf-8")) + 32
+    estimate = estimate_tokens(messages, settings=settings) + TokenEstimator(settings).text(schema_json()) + 32
     require_budget(estimate, settings.input_budget)
     return messages
 
@@ -96,8 +95,9 @@ def history_turns(records) -> list[list[BaseMessage]]:
 
 def prepare_tool_chat(message: str, turns: list[list[BaseMessage]], tool_schemas: list[dict], settings: Settings, *, system_prompt: str | None = None, reserved_tokens: int = 0) -> PreparedChat:
     system, user = SystemMessage(content=system_prompt if system_prompt is not None else load_system_prompt()), HumanMessage(content=message)
-    schema_cost = len(json.dumps(tool_schemas,ensure_ascii=False,separators=(',',':')).encode('utf-8')) if tool_schemas else 0
-    fixed_cost = estimate_tokens([system,user]) + schema_cost + reserved_tokens
+    from retailq.conversation_context.tokens import TokenEstimator
+    schema_cost = TokenEstimator(settings).messages([], tool_schemas)
+    fixed_cost = estimate_tokens([system,user], settings=settings) + schema_cost + reserved_tokens
     require_budget(fixed_cost,settings.input_budget)
     # Preserve successful tool receipts while keeping old malformed model output
     # out of subsequent requests. Stored records and user/tool content stay intact.
@@ -105,10 +105,10 @@ def prepare_tool_chat(message: str, turns: list[list[BaseMessage]], tool_schemas
              if isinstance(m,AIMessage) and contains_tool_markup(m.content) else m
              for m in turn] for turn in turns]
     dropped = 0
-    while kept and fixed_cost + estimate_tokens([m for t in kept for m in t]) > settings.input_budget:
+    while kept and fixed_cost + estimate_tokens([m for t in kept for m in t], settings=settings) > settings.input_budget:
         dropped += len(kept.pop(0))
     messages = [system,*[m for t in kept for m in t],user]
-    return PreparedChat(messages,estimate_tokens(messages)+schema_cost,dropped)
+    return PreparedChat(messages,estimate_tokens(messages, settings=settings)+schema_cost,dropped)
 
 
 def prepare_tool_answer(prepared: PreparedChat, selection: AIMessage, result: ToolMessage | None, settings: Settings) -> list[BaseMessage]:
@@ -117,9 +117,9 @@ def prepare_tool_answer(prepared: PreparedChat, selection: AIMessage, result: To
         if result is None:
             raise ServiceError('missing_tool_result',502,'工具结果未准备完成。')
         suffix.extend([selection,result])
-    require_budget(estimate_tokens([prepared.messages[0],*suffix]),settings.input_budget)
+    require_budget(estimate_tokens([prepared.messages[0],*suffix], settings=settings),settings.input_budget)
     historical = prepared.messages[1:-1]
-    while historical and estimate_tokens([prepared.messages[0],*historical,*suffix]) > settings.input_budget:
+    while historical and estimate_tokens([prepared.messages[0],*historical,*suffix], settings=settings) > settings.input_budget:
         next_human = next((i for i,m in enumerate(historical[1:],1) if isinstance(m,HumanMessage)),len(historical))
         historical = historical[next_human:]
     return [prepared.messages[0],*historical,*suffix]

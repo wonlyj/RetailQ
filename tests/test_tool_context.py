@@ -38,12 +38,12 @@ def test_schema_and_argument_cost_and_whole_turn_trimming():
     assert prepared.input_tokens_estimate <= settings.input_budget
     assert prepared.dropped_history_messages % 2 == 0
     with pytest.raises(ServiceError):
-        prepare_tool_chat('问题',[],[{'description':'字'*2000}],settings)
+        prepare_tool_chat('问题',[],[{'description':'字'*4000}],settings)
 
 
 def test_tool_answer_over_budget_and_no_tool_second_stage():
     from retailq.context import prepare_tool_chat, prepare_tool_answer
-    settings = Settings(_env_file=None)
+    settings = Settings(_env_file=None, context_window_tokens=4096, max_output_tokens=500)
     prepared = prepare_tool_chat('订单1001物流',[],[],settings)
     selection = AIMessage('',tool_calls=[{'id':'c1','name':'query_logistics','args':{'order_id':'1001'}}])
     with pytest.raises(ServiceError):

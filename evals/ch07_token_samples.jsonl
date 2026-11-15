@@ -1,0 +1,16 @@
+{"id":"zh-short","text":"这是合成校准数据，查询虚构订单状态。"}
+{"id":"zh-paragraph","text":"用户询问过一款商品的颜色和规格，随后询问订单是否发货。现在仍需核对演示物流记录，不承诺实际退款。所有内容均为虚构样例。"}
+{"id":"ascii","text":"Synthetic input only. The customer asked about delivery status and an unresolved issue."}
+{"id":"digits","text":"合成编号001230045600789，数量3，金额129.00，日期2026-11-15。"}
+{"id":"phone","text":"合成测试手机号18000000000，仅作虚构数字字符串校准，不联系任何人。"}
+{"id":"emoji","text":"合成消息😀📦✅，请逐字保留数字00123。"}
+{"id":"punctuation","text":"合成文本：“尚未解决”；不是已退款，也不是已经创建工单。"}
+{"id":"json-order","text":"{\"synthetic\":true,\"order_id\":\"00123\",\"status\":\"待发货\",\"amount\":129}"}
+{"id":"json-tool","text":"{\"id\":\"synthetic_call_001\",\"function\":{\"name\":\"query_order\",\"arguments\":\"{\\\"order_id\\\":\\\"00123\\\"}\"}}"}
+{"id":"mixed","text":"合成SKU TEST-A001，USB-C接口，颜色blue，售后状态pending。"}
+{"id":"newlines","text":"合成第一行：订单未发货。\n合成第二行：希望查询原因。\n合成第三行：问题尚未解决。"}
+{"id":"markdown","text":"合成清单：\n- 商品TEST-01\n- 虚构订单1001\n- 诉求：核对物流\n不包含真实客户信息。"}
+{"id":"negation","text":"合成对话：不是订单1001，我说的是订单1002；不需要退款，只想查询发货时间。"}
+{"id":"unicode","text":"合成文本：全角ＡＢＣ，简体中文与繁體中文，café，配送时间待核对。"}
+{"id":"receipt","text":"合成回执：{\"ok\":true,\"data\":{\"source\":\"demo\",\"order_id\":\"1001\",\"ticket_no\":\"SYNTHETIC-T0001\",\"status\":\"待处理\"}}"}
+{"id":"summary","text":"合成摘要：用户最初询问演示订单1001的物流，后来明确只想核对延迟原因，尚未收到解决结果。用户没有提出退款或补偿要求。"}

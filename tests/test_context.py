@@ -15,9 +15,9 @@ def test_literals_and_roles_preserved():
     assert messages[1].content == text
 
 
-def test_utf8_estimate():
+def test_calibrated_unicode_estimate():
     from retailq.context import estimate_tokens
-    assert estimate_tokens([HumanMessage(content="中😀")]) == 15
+    assert estimate_tokens([HumanMessage(content="中😀")]) == 14
     assert estimate_tokens([]) == 0
 
 
@@ -27,10 +27,10 @@ def test_budget_preserves_recent_pairs(monkeypatch):
     history = [{"role": role, "content": text} for role, text in
                [("user", "a"), ("assistant", "b"), ("user", "c"), ("assistant", "d")]]
     result = prepare_chat(ChatRequest(message="问", history=history), Settings(
-        _env_file=None, context_window_tokens=1043, max_output_tokens=900, token_safety_margin=100,
+        _env_file=None, context_window_tokens=1039, max_output_tokens=900, token_safety_margin=100,
     ))
     assert [m.content for m in result.messages] == ["客服", "c", "d", "问"]
-    assert result.input_tokens_estimate == 43
+    assert result.input_tokens_estimate == 39
     assert result.dropped_history_messages == 2
 
 
@@ -40,7 +40,7 @@ def test_one_token_less_drops_whole_pair(monkeypatch):
     request = ChatRequest(message="问", history=[
         {"role": "user", "content": "c"}, {"role": "assistant", "content": "d"},
     ])
-    result = prepare_chat(request, Settings(_env_file=None, context_window_tokens=1042,
+    result = prepare_chat(request, Settings(_env_file=None, context_window_tokens=1038,
                                            max_output_tokens=900, token_safety_margin=100))
     assert [m.content for m in result.messages] == ["客服", "问"]
     assert result.dropped_history_messages == 2
@@ -49,7 +49,7 @@ def test_one_token_less_drops_whole_pair(monkeypatch):
 def test_fixed_input_over_budget(monkeypatch):
     from retailq.context import prepare_chat
     monkeypatch.setattr("retailq.context.load_system_prompt", lambda: "客服")
-    settings = Settings(_env_file=None, context_window_tokens=1024,
+    settings = Settings(_env_file=None, context_window_tokens=1020,
                         max_output_tokens=900, token_safety_margin=100)
     with pytest.raises(ServiceError) as exc:
         prepare_chat(ChatRequest(message="问"), settings)
@@ -62,7 +62,7 @@ def test_hundred_history_messages(monkeypatch):
     monkeypatch.setattr("retailq.context.load_system_prompt", lambda: "客服")
     pairs = [{"role": "user", "content": "a"}, {"role": "assistant", "content": "b"}] * 50
     result = prepare_chat(ChatRequest(message="问", history=pairs), Settings(
-        _env_file=None, context_window_tokens=1043, max_output_tokens=900, token_safety_margin=100))
+        _env_file=None, context_window_tokens=1039, max_output_tokens=900, token_safety_margin=100))
     assert result.dropped_history_messages == 98
     assert [m.type for m in result.messages] == ["system", "human", "ai", "human"]
 

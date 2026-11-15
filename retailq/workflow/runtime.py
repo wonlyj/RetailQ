@@ -61,6 +61,9 @@ class WorkflowRuntime:
         validate_context_budget(budget)
         instance.context=ContextManager(ContextRepository(repository.database),HistoryLoader(repository,chat_repository),estimator,settings)
         instance.context.static_prefix_tokens=static_cost
+        from retailq.conversation_context.worker import SummaryWorker
+        instance.summary_worker=SummaryWorker(instance.context.repository,gateway,coordinator,settings,estimator)
+        instance.context.set_summary_scheduler(instance.summary_worker.schedule)
         lease=None
         deadline=time.monotonic()+5
         while lease is None:
@@ -89,6 +92,7 @@ class WorkflowRuntime:
                 lease.close();lease=None
                 yield instance
         finally:
+            await instance.summary_worker.aclose(timeout_seconds=settings.context_summary_shutdown_seconds)
             if lease is not None:lease.close()
 
     def config_for(self,cid):

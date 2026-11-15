@@ -148,7 +148,11 @@ class OpenAIModelGateway:
         response=None
         try:
             async with asyncio.timeout(self.settings.model_timeout_seconds):
-                response = await self.model.bind(response_format={'type':'json_object'}).ainvoke(messages,max_tokens=max_tokens,temperature=0)
+                options={}
+                if (stage=='context_summary' and urlparse(self.settings.openai_base_url or '').hostname=='api.deepseek.com'
+                        and (self.settings.openai_model or '').lower().startswith('deepseek')):
+                    options['extra_body']={'thinking':{'type':'disabled'}}
+                response = await self.model.bind(response_format={'type':'json_object'}).ainvoke(messages,max_tokens=max_tokens,temperature=0,**options)
             await observe('raw',raw_content=response.content,finish_reason=response.response_metadata.get('finish_reason'),
                           tool_calls=response.tool_calls or response.additional_kwargs.get('tool_calls',[]),usage=response.usage_metadata)
             if (response.tool_calls or response.invalid_tool_calls or response.additional_kwargs.get('tool_calls')
@@ -177,6 +181,14 @@ class OpenAIModelGateway:
     async def expand_query(self,messages,*,max_tokens,observer=None,call_id=None):
         from retailq.workflow.router_contracts import parse_queries
         return await self._router_json('expand',parse_queries,messages,max_tokens=max_tokens,observer=observer,call_id=call_id)
+
+    async def summarize_context(self,messages,*,max_tokens,observer=None,call_id=None):
+        from retailq.conversation_context.summarization import parse_summary_output
+        from retailq.conversation_context.contracts import SummaryResult
+        from retailq.conversation_context.tokens import TokenEstimator
+        content,charge=await self._router_json('context_summary',parse_summary_output,messages,max_tokens=max_tokens,observer=observer,call_id=call_id)
+        estimator=TokenEstimator(self.settings)
+        return SummaryResult(content,estimator.messages(messages),estimator.text(content))
 
     async def stream(self, messages: list[BaseMessage], *, max_tokens: int | None = None, tools=()) -> AsyncIterator[ModelChunk]:
         seen_text = False

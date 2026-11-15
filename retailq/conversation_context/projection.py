@@ -70,8 +70,8 @@ def project_layers(snapshot,budget,*,current,estimator):
         last=layer2[-1]
         batch=SummaryBatch(snapshot_id,snapshot.conversation_id,snapshot.user_id,snapshot.summary_upto_msg_id,
             layer2[0].user_message_id,last.final_message_id or last.user_message_id,layer1_from,
-            tuple(m.model_copy() for t in layer2 for m in t.messages),snapshot.summaries,
-            estimator.messages([m for t in layer2 for m in t.messages]))
+            tuple(m.model_copy(deep=True) for t in layer2 for m in t.messages),snapshot.summaries,
+            estimator.messages([m for t in layer2 for m in t.messages]),cost2,budget.layer2_tokens)
     layer1_messages=tuple(m.model_copy() for t in layer1 for m in t.messages)
     spare=max(0,budget.history_tokens-estimator.messages(layer1_messages))
     sent_layer2=keep_whole_turns(layer2,spare,estimator,compressed=True)

@@ -65,6 +65,8 @@ class SummaryBatch:
     messages: tuple[AnyMessage, ...]
     prior_summaries: tuple[SummarySegment, ...]
     input_tokens_estimate: int
+    layer2_tokens: int = 0
+    layer2_budget: int = 0
 
 
 @dataclass(frozen=True)

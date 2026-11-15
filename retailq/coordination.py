@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 
 from retailq.errors import ServiceError
 
-_SCOPES = frozenset({'maintenance', 'audit', 'conversation', 'scheduler', 'evaluation'})
+_SCOPES = frozenset({'maintenance', 'audit', 'conversation', 'scheduler', 'evaluation', 'summary'})
 _GUARD = threading.Lock()
 _THREAD_LOCKS: dict[str, threading.Lock] = {}
 _LOCAL = threading.local()

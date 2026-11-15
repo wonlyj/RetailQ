@@ -88,11 +88,11 @@ assert calculate_budget(demo_settings, static_prefix_tokens=2400, summary_tokens
 
 **Interfaces:** `migrate_context(database: Database, ddl_path: Path) -> None`；`ContextRepository(database).load_snapshot(cid: int, user_id: str) -> ContextSnapshot`；`.advance_layer1(cid, user_id, *, expected_from: int|None, new_from: int) -> bool`；`.append_summary(batch: SummaryBatch, result: SummaryResult) -> SummarySegment|None`。T2 以 contracts 数据对象测试 append_summary，不依赖 T7 网关。`load_snapshot` 返回边界/段落，turns 由 T4 补齐。
 
-- [ ] **Step 1 — 写隔离 MySQL 红测试。** 新表列/外键/两个唯一键与设计逐项相同；两列均 unsigned nullable；重复迁移保留原文、工单、边界及摘要。只允许 scope=test/acceptance/demo 对应既有本机端口与库。构造 1→10 的已完成轮次，覆盖从 NULL 到 7、禁止倒退/他人 ID/非 user 起点/切断轮次，摘要 CAS 首次成功、重复或旧 expected 返回 None，内容/边界同事务。并发插入同覆盖终点最多一段。
-- [ ] **Step 2 — 跑红。** `.\.venv\Scripts\python.exe -m pytest tests/test_context_migration.py tests/test_context_repository.py -q`；依照现有夹具只重置 3307 测试库。服务未启动则用原 compose `up -d --wait mysql`，保留具名卷。
-- [ ] **Step 3 — 实现显式迁移与仓储。** SQL 列/表依设计，迁移用 inspector 检测已存在元素、验证类型/索引/FK；MySQL DDL 会隐式提交，必须先做冲突预检，运行中失败可重入，不能声称整个 DDL 可事务回滚。如果发现旧附件 summary 列有非空内容，不擅自解读为分段摘要，停止并报告兼容矛盾。锁 conversations 后再锁本轮/摘要行，后续任务采用同一锁次序；SQL 不跨模型请求。`append_summary` 验证已完成连续批次、捕获终点早于当前 L1、旧 summary_upto 未变，再原子追加/推进。初始化层1锚点时兼容 NULL 的“首轮”语义。
-- [ ] **Step 4 — 跑绿及非破坏验证。** 上述两文件 PASS，升级 `tests/support/database.py` 仅在隔离库先删 conversation_summaries 再删 conversations；conftest 注册新映射。实际跑迁移两次，原文/工单/段落计数及 hash 不变，错误 scope 零写入。对非空旧列的测试只断言明确错误，不自动转换。
-- [ ] **Step 5 — 追记与提交。** 记录桌面附件 SHA（只读）、新 DDL SHA、目标 scope 和真实迁移结果；提交 `feat: persist conversation context anchors and summary segments`。
+- [x] **Step 1 — 写隔离 MySQL 红测试。** 新表列/外键/两个唯一键与设计逐项相同；两列均 unsigned nullable；重复迁移保留原文、工单、边界及摘要。只允许 scope=test/acceptance/demo 对应既有本机端口与库。构造 1→10 的已完成轮次，覆盖从 NULL 到 7、禁止倒退/他人 ID/非 user 起点/切断轮次，摘要 CAS 首次成功、重复或旧 expected 返回 None，内容/边界同事务。并发插入同覆盖终点最多一段。
+- [x] **Step 2 — 跑红。** `.\.venv\Scripts\python.exe -m pytest tests/test_context_migration.py tests/test_context_repository.py -q`；依照现有夹具只重置 3307 测试库。服务未启动则用原 compose `up -d --wait mysql`，保留具名卷。
+- [x] **Step 3 — 实现显式迁移与仓储。** SQL 列/表依设计，迁移用 inspector 检测已存在元素、验证类型/索引/FK；MySQL DDL 会隐式提交，必须先做冲突预检，运行中失败可重入，不能声称整个 DDL 可事务回滚。如果发现旧附件 summary 列有非空内容，不擅自解读为分段摘要，停止并报告兼容矛盾。锁 conversations 后再锁本轮/摘要行，后续任务采用同一锁次序；SQL 不跨模型请求。`append_summary` 验证已完成连续批次、捕获终点早于当前 L1、旧 summary_upto 未变，再原子追加/推进。初始化层1锚点时兼容 NULL 的“首轮”语义。
+- [x] **Step 4 — 跑绿及非破坏验证。** 上述两文件 PASS，升级 `tests/support/database.py` 仅在隔离库先删 conversation_summaries 再删 conversations；conftest 注册新映射。实际跑迁移两次，原文/工单/段落计数及 hash 不变，错误 scope 零写入。对非空旧列的测试只断言明确错误，不自动转换。
+- [x] **Step 5 — 追记与提交。** 记录桌面附件 SHA（只读）、新 DDL SHA、目标 scope 和真实迁移结果；提交 `feat: persist conversation context anchors and summary segments`。
 
 ### Task 3: 工具回执审计替代消息行，兼容旧按钮与晚到事实
 

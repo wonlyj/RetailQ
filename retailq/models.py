@@ -15,6 +15,8 @@ class Conversation(Base):
     id: Mapped[int] = mapped_column(BIGINT(unsigned=True), primary_key=True, autoincrement=True)
     user_id: Mapped[str] = mapped_column(String(64), index=True)
     status: Mapped[str] = mapped_column(ENUM("进行中", "已转人工", "已结束"), server_default="进行中")
+    summary_upto_msg_id: Mapped[int | None] = mapped_column(BIGINT(unsigned=True))
+    layer1_from_msg_id: Mapped[int | None] = mapped_column(BIGINT(unsigned=True))
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=text("CURRENT_TIMESTAMP"))
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"))
 

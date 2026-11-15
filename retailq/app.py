@@ -14,6 +14,8 @@ from retailq.api.chat import router as chat_router
 from retailq.api.knowledge import router as knowledge_router
 from retailq.api.sources import router as sources_router
 from retailq.api.actions import router as actions_router
+from retailq.api.conversations import router as conversations_router
+from retailq.conversation_context.queries import ConversationQueries
 from retailq.workflow.actions import TicketActionService
 from retailq.api.knowledge_access import require_console_local
 from retailq.db import Database
@@ -58,6 +60,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             gateway = OpenAIModelGateway(settings) if settings.is_ready else None
             application.state.gateway = gateway
             database = Database(settings) if settings.is_database_configured else None
+            application.state.conversation_queries=ConversationQueries(database) if database else None
+            application.state.workflow_repository=WorkflowRepository(database) if database else None
             if database is not None and settings.is_knowledge_configured:
                 try:
                     with anyio.CancelScope(shield=True):
@@ -131,6 +135,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(knowledge_router)
     application.include_router(sources_router)
     application.include_router(actions_router)
+    application.include_router(conversations_router)
     application.include_router(workflow_router)
     web_directory = Path(__file__).parent / "web"
     application.mount("/assets", StaticFiles(directory=web_directory), name="chat-assets")

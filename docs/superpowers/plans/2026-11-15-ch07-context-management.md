@@ -160,11 +160,11 @@ assert calculate_budget(demo_settings, static_prefix_tokens=2400, summary_tokens
 
 **Interfaces:** `ConversationQueries(database).list_conversations(user_id: str) -> tuple[dict,...]`；`.list_messages(cid: int, user_id: str) -> tuple[dict,...]`。GET `/api/conversations?user_id=...`→`{"conversations":[{"id":str,"preview":str,"has_summary":bool,"status":str,"created_at":str,"updated_at":str}]}`；GET `/api/conversations/{id}/messages?user_id=...`→`{"conversation_id":str,"messages":[{"id":str,"role":"user"|"assistant","content":str,"created_at":str,"turn_id":str|null,"status":str,"citations":list,"actions":list}]}`。SQL unsigned ID 一律响应为十进制字符串；前端发回 cid 继续兼容现有安全整数限制，超 JS safe integer 时显示但禁止误用取整ID（不擅自全面修改旧chat API ID类型）。
 
-- [ ] **Step 1 — 写红 HTTP 测试。** 同用户 25 个会话按 created_at/id 倒序全返回，首问 Unicode 前20字预览；有摘要段包括空事实段都标 has_summary。同会话≥240条原文按id完整返回，保留中文/换行/emoji，过滤 tool-only assistant/null content，不注入摘要替代原文。大小写不同 user_id/他人cid 返回404；两接口无模型调用、无消息/边界/动作状态写入。附 existing workflow final citations/actions，不能让损坏单条元数据导致整段原文丢失（该条返回空附属数据+可核查状态）。
-- [ ] **Step 2 — 跑红。** `.\.venv\Scripts\python.exe -m pytest tests/test_conversation_api.py -q`。
-- [ ] **Step 3 — 实现同步查询与 FastAPI 路由。** 沿用 _owned 的 binary身份比较；FastAPI 同步 def 或 asyncio.to_thread 执行 SQL，不在 event loop 同步查库。批量读取 workflow_turns/actions，避免每条消息一个 SQL；接口独立依赖 database/query service，不依赖模型服务 readiness，模型未配置/预算不足仍能看原文。created_at/id 新建顺序明确，不按最后回复把旧会话顶上去。
-- [ ] **Step 4 — 跑绿及只读核查。** 上述文件、`tests/test_workflow_sources.py tests/test_router_pending.py` PASS；记录请求前后 messages/summary/anchor计数和字段不变。引用损坏可用原核查接口报错，不能编造citation。
-- [ ] **Step 5 — 追记与提交。** 记录所有权、240条恢复和零外呼；提交 `feat: expose read-only conversation and message history APIs`。
+- [x] **Step 1 — 写红 HTTP 测试。** 同用户 25 个会话按 created_at/id 倒序全返回，首问 Unicode 前20字预览；有摘要段包括空事实段都标 has_summary。同会话≥240条原文按id完整返回，保留中文/换行/emoji，过滤 tool-only assistant/null content，不注入摘要替代原文。大小写不同 user_id/他人cid 返回404；两接口无模型调用、无消息/边界/动作状态写入。附 existing workflow final citations/actions，不能让损坏单条元数据导致整段原文丢失（该条返回空附属数据+可核查状态）。
+- [x] **Step 2 — 跑红。** `.\.venv\Scripts\python.exe -m pytest tests/test_conversation_api.py -q`。
+- [x] **Step 3 — 实现同步查询与 FastAPI 路由。** 沿用 _owned 的 binary身份比较；FastAPI 同步 def 或 asyncio.to_thread 执行 SQL，不在 event loop 同步查库。批量读取 workflow_turns/actions，避免每条消息一个 SQL；接口独立依赖 database/query service，不依赖模型服务 readiness，模型未配置/预算不足仍能看原文。created_at/id 新建顺序明确，不按最后回复把旧会话顶上去。
+- [x] **Step 4 — 跑绿及只读核查。** 上述文件、`tests/test_workflow_sources.py tests/test_router_pending.py` PASS；记录请求前后 messages/summary/anchor计数和字段不变。引用损坏可用原核查接口报错，不能编造citation。
+- [x] **Step 5 — 追记与提交。** 记录所有权、240条恢复和零外呼；提交 `feat: expose read-only conversation and message history APIs`。
 
 ### Task 9: 服务端多会话侧栏、完整回载与静默退路
 

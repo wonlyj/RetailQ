@@ -21,6 +21,7 @@ from retailq.errors import ServiceError
 from retailq.model_output import ModelTextBuffer, require_plain_model_text
 from retailq.schemas import AfterSalesResult
 from retailq.workflow.contracts import AgentDecision, UsageCharge, parse_actions, usage_charge
+from retailq.conversation_context.logging import capture_context_request
 
 
 @dataclass(frozen=True)
@@ -84,7 +85,7 @@ class OpenAIModelGateway:
         # These clients belong to this gateway. Explicit ownership avoids touching
         # private SDK attributes and closes both sync and async connection pools.
         self.http = httpx.Client(trust_env=False)
-        self.http_async = httpx.AsyncClient(trust_env=False,event_hooks={'response':[validate_raw_tool_arguments]})
+        self.http_async = httpx.AsyncClient(trust_env=False,event_hooks={'request':[capture_context_request],'response':[validate_raw_tool_arguments]})
         self.model = ChatOpenAI(
             model=settings.openai_model, base_url=settings.openai_base_url,
             api_key=settings.openai_api_key, max_tokens=settings.max_output_tokens,
@@ -97,7 +98,7 @@ class OpenAIModelGateway:
         await self.http_async.aclose()
         self.http.close()
 
-    async def select_tool(self, messages: list[BaseMessage], tools: list[BaseTool], *, max_tokens: int | None = None) -> AIMessage:
+    async def select_tool(self, messages: list[BaseMessage], tools: list[BaseTool], *, max_tokens: int | None = None, allow_tools: bool = True) -> AIMessage:
         try:
             async with asyncio.timeout(self.settings.model_timeout_seconds):
                 options = {'max_tokens':max_tokens} if max_tokens is not None else {}
@@ -108,7 +109,7 @@ class OpenAIModelGateway:
                         and (self.settings.openai_model or '').lower().startswith('deepseek')):
                     options.update(extra_body={'thinking':{'type':'disabled'}},temperature=0)
                 if tools:options['response_format']={'type':'json_object'}
-                model=(self.model.bind_tools(tools,tool_choice='auto',parallel_tool_calls=False,strict=True) if tools
+                model=(self.model.bind_tools(tools,tool_choice='auto' if allow_tools else 'none',parallel_tool_calls=False,strict=True) if tools
                        else self.model.bind(response_format={'type':'json_object'}))
                 response = await model.ainvoke(messages,**options)
             reason = response.response_metadata.get('finish_reason')
@@ -132,13 +133,13 @@ class OpenAIModelGateway:
         except Exception as exc:
             raise public_error(exc) from None
 
-    async def decide_agent(self, messages, tools, *, max_tokens: int) -> AgentDecision:
-        response = await self.select_tool(messages,tools,max_tokens=max_tokens)
+    async def decide_agent(self, messages, tools, *, max_tokens: int, allow_tools: bool = True) -> AgentDecision:
+        response = await self.select_tool(messages,tools,max_tokens=max_tokens,allow_tools=allow_tools)
         actions = () if response.tool_calls else parse_actions(response.content)
         return AgentDecision(response,actions,usage_charge(response.usage_metadata))
 
-    def stream_answer(self, messages, *, max_tokens: int):
-        return self.stream(messages,max_tokens=max_tokens)
+    def stream_answer(self, messages, *, max_tokens: int, tools=()):
+        return self.stream(messages,max_tokens=max_tokens,tools=tools)
 
     async def _router_json(self,stage,parser,messages,*,max_tokens,observer=None,call_id=None):
         call_id=call_id or uuid4().hex
@@ -177,7 +178,7 @@ class OpenAIModelGateway:
         from retailq.workflow.router_contracts import parse_queries
         return await self._router_json('expand',parse_queries,messages,max_tokens=max_tokens,observer=observer,call_id=call_id)
 
-    async def stream(self, messages: list[BaseMessage], *, max_tokens: int | None = None) -> AsyncIterator[ModelChunk]:
+    async def stream(self, messages: list[BaseMessage], *, max_tokens: int | None = None, tools=()) -> AsyncIterator[ModelChunk]:
         seen_text = False
         seen_finish = False
         text_buffer = ModelTextBuffer()
@@ -195,7 +196,8 @@ class OpenAIModelGateway:
                         if message['role']=='assistant' and message.get('tool_calls'):
                             message['reasoning_content']=''
                     options['extra_body']={'messages':wire}
-                async with aclosing(self.model.astream(messages,**options)) as stream:
+                model=self.model.bind_tools(tools,tool_choice='none',parallel_tool_calls=False,strict=True) if tools else self.model
+                async with aclosing(model.astream(messages,**options)) as stream:
                     async for chunk in stream:
                         if chunk.tool_calls or chunk.tool_call_chunks or chunk.additional_kwargs.get("tool_calls"):
                             raise unsupported()

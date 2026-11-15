@@ -47,6 +47,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         raise RuntimeError("应用配置无效，请检查 .env 配置。") from None
     @asynccontextmanager
     async def lifespan(application: FastAPI):
+        from retailq.conversation_context.logging import configure_context_logging
+        configure_context_logging()
         gateway=database=knowledge=scheduler=service=jobs=workflow_context=action_service=None
         application.state.knowledge_failure=None
         application.state.workflow_failure=None

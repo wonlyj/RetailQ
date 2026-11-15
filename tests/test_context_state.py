@@ -20,8 +20,9 @@ def test_original_messages_and_tool_pairs_survive_real_checkpoint_reopen(test_da
             assert [m.type for m in snapshot.values['messages']] == ['human','ai','tool','ai']
             assert snapshot.values['messages'][0].content == '查订单1001呀'
             assert snapshot.values['messages'][0].id.startswith('message:')
-            assert snapshot.values['messages'][1].id.endswith(':call:call_0')
-            assert snapshot.values['messages'][2].id.endswith(':result:call_0')
+            call_id=snapshot.values['messages'][1].tool_calls[0]['id']
+            assert snapshot.values['messages'][1].id.endswith(':call:'+call_id)
+            assert snapshot.values['messages'][2].id.endswith(':result:'+call_id)
         peer.intent='闲聊';peer.resolved=None
         with TestClient(create_app(settings)) as client:
             assert 'done' in dict(parse_sse(client.post('/api/chat/stream',json={

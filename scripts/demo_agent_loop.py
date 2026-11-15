@@ -14,18 +14,19 @@ from retailq.workflow.contracts import AgentDecision
 
 class DemoGateway:
     """A labeled simulated model; executes the real existing read-only tools."""
-    async def decide_agent(self,messages,tools,*,max_tokens):
+    async def decide_agent(self,messages,tools,*,max_tokens,allow_tools=True):
         receipts = [m for m in messages if m.type=='tool']
         if not receipts: name = 'query_order'
         elif receipts[-1].name=='query_order':
             if json.loads(receipts[-1].content)['ok']: name = 'query_logistics'
             else: name = None
         else: name = None
+        if not allow_tools:name=None
         calls = [{'id':f'demo_{len(receipts)}','name':name,'args':{'order_id':'1001'}}] if name else []
         print(json.dumps({'model':'controlled_simulation','tool_request':name},ensure_ascii=False))
         return AgentDecision(AIMessage(content='' if calls else '{"actions":[]}',tool_calls=calls),())
 
-    async def stream_answer(self,messages,*,max_tokens):
+    async def stream_answer(self,messages,*,max_tokens,tools=()):
         for text in ['已按中间结果先查订单，再查物流。','这些均为随机演示数据，非真实订单接口。']:
             yield ModelChunk(text)
         yield ModelChunk(finish_reason='stop')

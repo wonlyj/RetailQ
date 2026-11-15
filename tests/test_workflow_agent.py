@@ -19,6 +19,12 @@ async def test_bare_demo_explains_serial_tool_steps_to_the_model(monkeypatch):
     assert await demo_agent_loop.run(Namespace(mode='controlled',question='先查订单再查物流'))==0
 
 
+async def test_controlled_demo_uses_updated_gateway_protocol_without_network():
+    from argparse import Namespace
+    from scripts.demo_agent_loop import run
+    assert await run(Namespace(mode='controlled',question='查询演示订单1001及物流'))==0
+
+
 @pytest.mark.parametrize('stage',['decide','answer'])
 async def test_long_previous_refund_turn_cannot_block_current_logistics_receipt(stage):
     from types import SimpleNamespace
@@ -34,7 +40,7 @@ async def test_long_previous_refund_turn_cannot_block_current_logistics_receipt(
             captured.extend(messages);return AgentDecision(AIMessage(content='{"actions":[]}'),())
         async def stream_answer(self,messages,**kwargs):
             captured.extend(messages);yield SimpleNamespace(text='本轮物流为已签收。',finish_reason='stop',usage=None)
-    settings=Settings(_env_file=None)
+    settings=Settings(_env_file=None,context_window_tokens=18000)
     steps=AgentSteps(Gateway(),build_registry(None,ToolContext(1,'alice'),settings),settings,lambda e:None)
     state={'route':'business','raw_question':'还是先查刚才那单物流吧','resolved_question':current,
            'messages':[SystemMessage(content='保留的系统规则'),HumanMessage(content='上一轮退款问题'),
@@ -44,8 +50,9 @@ async def test_long_previous_refund_turn_cannot_block_current_logistics_receipt(
     assert patch['status']==('answer' if stage=='decide' else 'completed')
     assert captured[0].content=='保留的系统规则'
     assert any(m.type=='human' and m.content==current for m in captured)
-    assert [m for m in captured if m.type in ('ai','tool')]==pair
-    assert not any('过去的退款政策' in m.content for m in captured)
+    assert [m for m in captured if m.type in ('ai','tool')][-2:]==pair
+    assert all(len(m.content)<100 for m in captured if m.type=='ai' and not m.tool_calls)
+    assert len(state['messages'][2].content)>1000
 
 
 async def test_final_answer_receives_exact_decided_button_availability():
@@ -59,7 +66,9 @@ async def test_user_visible_button_context_uses_the_frontend_chinese_labels():
     peer=WorkflowUpstream('zero',bad_actions='{"actions":["handoff","ticket"]}')
     state,_=await run_case(peer)
     assert state['actions']==['handoff','ticket']
-    instruction=peer.requests[-1]['messages'][-1]['content']
+    import json
+    block=next(m['content'] for m in peer.requests[-1]['messages'] if (m.get('content') or '').startswith('[context_data]'))
+    instruction=json.loads(block.split('\n',1)[1])['runtime']['instruction']
     assert '本轮实际可用按钮：["转人工","建工单"]' in instruction
 
 
@@ -121,11 +130,13 @@ async def test_repeated_identical_tool_request_stops_without_unbounded_calls():
     assert '上限' in state['answer'] or '重复' in state['answer']
 
 
-async def test_tool_limit_does_not_make_an_extra_final_model_call():
-    peer = WorkflowUpstream('two')
-    state, events = await run_case(peer, workflow_max_tool_steps=1)
-    assert len(peer.requests) == 1 and state['status'] == 'limited'
-    assert state['agent']['step'] == 1
+@pytest.mark.parametrize('limit',[1,3])
+async def test_tool_limit_still_allows_non_tool_decision_and_final_answer(limit):
+    peer = WorkflowUpstream('three')
+    state, events = await run_case(peer, workflow_max_tool_steps=limit)
+    assert len(peer.requests)==limit+2 and state['status']=='completed'
+    assert state['agent']['step']==limit
+    assert peer.requests[-2]['tool_choice']==peer.requests[-1]['tool_choice']=='none'
 
 
 async def test_exhausted_budget_never_contacts_upstream():
@@ -159,7 +170,7 @@ async def test_decision_and_final_answer_are_explicitly_separate_model_phases():
     assert '[workflow_decision]' not in peer.requests[1]['messages'][-1]['content']
 
 
-async def test_oversize_tool_result_stops_with_paired_receipt():
+async def test_oversize_tool_result_is_bounded_while_original_pair_is_retained():
     from langchain_core.tools import tool
     from retailq.tools.schemas import OrderInput
     from retailq.workflow.agent import AgentSteps,run_bare_agent
@@ -176,6 +187,9 @@ async def test_oversize_tool_result_stops_with_paired_receipt():
         try:
             state = await run_bare_agent({'messages':[HumanMessage(content='订单1001')], 'raw_question':'订单1001'},
                 AgentSteps(gateway,registry,settings,lambda event: None))
-            assert state['status'] == 'limited' and len(peer.requests) == 1
-            assert state['messages'][-2].tool_calls[0]['id'] == state['messages'][-1].tool_call_id
+            assert state['status']=='completed' and len(peer.requests)==4
+            original=next(m for m in state['messages'] if m.type=='tool' and len(m.content)>20000)
+            assert original.tool_call_id in {c['id'] for m in state['messages'] if m.type=='ai' for c in m.tool_calls}
+            bounded=next(m for m in peer.requests[1]['messages'] if m['role']=='tool')
+            assert 'truncated' in bounded['content'] and len(bounded['content'])<2000
         finally: await gateway.aclose()

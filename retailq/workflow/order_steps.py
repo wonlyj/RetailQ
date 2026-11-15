@@ -1,8 +1,10 @@
 import json
 import re
 import time
+from retailq.config import Settings
 from langgraph.types import interrupt
-from retailq.conversation_context.history import execution_messages
+from retailq.conversation_context.tokens import TokenEstimator
+from retailq.conversation_context.composition import projection_for_state
 from langchain_core.messages import AIMessage, ToolMessage
 from retailq.errors import ServiceError
 from retailq.services.chat import ChatEvent
@@ -52,7 +54,9 @@ class OrderSteps:
         self.deadline,self.emit=deadline,emit
 
     async def resolve_order(self,state):
-        ids=confirmed_order_ids(execution_messages(state),state['raw_question'])
+        settings=self.registry.settings if self.registry else Settings(_env_file=None)
+        projection=projection_for_state(state,settings,TokenEstimator(settings))
+        ids=confirmed_order_ids([*projection.layer2_messages,*projection.layer1_messages,*projection.current_messages],state['raw_question'])
         order_id=ids[0] if len(ids)==1 else None
         if order_id:self.provider.get_order(state['user_id'],order_id)
         return {'order_id':order_id,'order_options':list(self.provider.list_orders(state['user_id'])) if order_id is None else []}
@@ -79,8 +83,7 @@ class OrderSteps:
         agent['step']=agent.get('step',0)+1
         selection=selection.model_copy(update={'id':f'turn:{self.turn.turn_id}:call:{call_id}'})
         receipt=ToolMessage(content=json.dumps(payload,ensure_ascii=False),tool_call_id=call_id,name='query_order',id=f'turn:{self.turn.turn_id}:result:{call_id}')
-        return {'order_snapshot':payload['data'],'agent':agent,'messages':[selection,receipt],
-                'model_messages':[*execution_messages(state),selection,receipt]}
+        return {'order_snapshot':payload['data'],'agent':agent,'messages':[selection,receipt]}
 
     async def select_order(self,state):
         remaining=max(0,self.deadline-time.monotonic()) if self.deadline is not None else state.get('remaining_active_seconds',120)

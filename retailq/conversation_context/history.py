@@ -10,11 +10,6 @@ from retailq.repositories import ChatRepository, database_errors
 from retailq.workflow.models import WorkflowAction, WorkflowTurn
 
 
-def execution_messages(state):
-    """Temporary compact adapter, removed when invocation composition is wired."""
-    return state.get('model_messages',state.get('messages',[]))
-
-
 def current_turn_messages(state):
     messages = state.get('messages',[])
     expected = f"message:{state.get('user_message_id')}"

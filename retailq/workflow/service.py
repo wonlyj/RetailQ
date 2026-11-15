@@ -64,6 +64,8 @@ class WorkflowChatService:
         cid=body.conversation_id;lease=None;turn=None;ref=None
         try:
             resolve_output_cap(body.message,self.settings)
+            if self.runtime.context.estimator.text(body.message)>self.settings.max_user_input_tokens:
+                raise ServiceError('user_input_budget_exceeded',422,'当前问题超出单轮输入上限，请缩短问题。')
             if cid is not None:
                 if cid in self.busy: raise ServiceError('conversation_busy',409,'该会话仍在处理上一轮，请稍后再试。')
                 lease=self.coordinator.try_acquire('conversation',str(cid))
@@ -71,15 +73,8 @@ class WorkflowChatService:
                 if await self.pending_turns.read(cid,body.user_id):
                     raise ServiceError('pending_order_selection',409,'请先选择订单或取消当前订单选择，再发送新消息。')
                 await self._write(self.workflow_repository.interrupt_active,cid,body.user_id)
-                turns=await asyncio.to_thread(self.workflow_repository.load_projection,cid,body.user_id)
-            else:
-                turns=[[HumanMessage(content=body.history[i].content),AIMessage(content=body.history[i+1].content)]
-                       for i in range(0,len(body.history),2)]
             registry=build_registry(self.repository,ToolContext(cid or 0,body.user_id,raw_question=body.message),self.settings)
-            schemas=[convert_to_openai_tool(t) for t in registry.tools if t.name in READ_TOOLS]
-            schema_extra=len(json.dumps(schemas,ensure_ascii=False).encode('utf-8'))-len(json.dumps(schemas,ensure_ascii=False,separators=(',',':')).encode('utf-8'))
-            prepared=prepare_tool_chat(body.message,turns,schemas,self.settings,system_prompt=self.prompt,
-                reserved_tokens=stage_reserve()+schema_extra)
+            prepared=SimpleNamespace(input_tokens_estimate=0,dropped_history_messages=0)
             def start_turn():
                 nonlocal ref
                 ref=self.workflow_repository.start_turn(body)
@@ -208,6 +203,8 @@ class WorkflowChatService:
                     'event':'complete','status':state.get('status'),'intent':state.get('intent'),'route':state.get('route'),
                     'tool_steps':state.get('agent',{}).get('step',0),'model_calls':state.get('agent',{}).get('model_calls',0),
                     'usage':state.get('agent',{}).get('usage')},ensure_ascii=False))
+                task=asyncio.create_task(self._after_turn(turn,state))
+                self.background.add(task);task.add_done_callback(self.background.discard)
                 await self.release(turn)
                 yield ChatEvent('done',{'finish_reason':'stop'})
         except asyncio.CancelledError:
@@ -218,6 +215,11 @@ class WorkflowChatService:
             if not await self._has_pause(turn):await self._write(self.workflow_repository.mark_terminal,turn.ref,'failed',error.code)
             logger.info(json.dumps({'event':'error','turn_id':turn.ref.turn_id,'code':error.code}))
             yield ChatEvent('error',{'code':error.code,'message':error.public_message})
+
+    async def _after_turn(self,turn,state):
+        try:await self.runtime.context.after_turn(turn.conversation_id,turn.user_id,state=state)
+        except Exception as exc:
+            logger.info(json.dumps({'event':'summary check fail','conversation_id':turn.conversation_id,'error_type':type(exc).__name__}))
 
     async def _has_pause(self,turn):
         if turn.replay_state is not None:return False

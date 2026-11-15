@@ -21,10 +21,13 @@ class WorkflowUpstream:
         body = await request.json()
         self.requests.append(body)
         messages = body['messages']
+        data_index=next((i for i in range(len(messages)-1,-1,-1) if (messages[i].get('content') or '').startswith('[context_data]')),None)
+        context=json.loads(messages[data_index]['content'].split('\n',1)[1]) if data_index is not None else {}
+        current_question=messages[context['current_question_index']]['content'] if context else next((m['content'] for m in reversed(messages) if m['role']=='user'),'')
         marker=messages[0].get('content','')
         if any(x in marker for x in ('[workflow_resolve]','[workflow_query_plan]','[workflow_expand]','[workflow_intent]')):
             if '[workflow_resolve]' in marker:
-                value={'resolved_question':self.resolved or next(m['content'] for m in reversed(messages) if m['role']=='user')}
+                value={'resolved_question':self.resolved or current_question}
             elif '[workflow_query_plan]' in marker: value={'core_case':self.core_case}
             elif '[workflow_expand]' in marker: value={'queries':['商品退货期限和适用条件','商品退货例外及申请材料']}
             else:value={'intent':self.intent,'confidence':0.95}
@@ -41,7 +44,7 @@ class WorkflowUpstream:
                     'choices':[{'index':0,'delta':{},'finish_reason':self.final_reason}]}) + '\n\n'
                 yield 'data: [DONE]\n\n'
             return StreamingResponse(frames(), media_type='text/event-stream')
-        tools = [m for m in messages if m['role'] == 'tool']
+        tools = [m for i,m in enumerate(messages) if m['role'] == 'tool' and (data_index is None or i>data_index)]
         requests = {c['id']:c for m in messages for c in m.get('tool_calls',[])}
         last_name = requests[tools[-1]['tool_call_id']]['function']['name'] if tools else None
         name = None
@@ -51,13 +54,18 @@ class WorkflowUpstream:
                 assert json.loads(tools[-1]['content'])['data']['order_id'] == '1001'
                 name = 'query_logistics'
         elif self.scenario == 'one' and not tools: name = 'query_logistics'
+        elif self.scenario == 'three' and len(tools)<3:
+            name=('query_order','query_logistics','query_product')[len(tools)]
         elif self.scenario in ('create_ticket', 'query_faq', 'repeat', 'parallel'):
             name = {'repeat':'query_order','parallel':'query_order'}.get(self.scenario,self.scenario)
-        call = {'id':f'call_{len(tools)}','type':'function','function':{'name':name,
-                'arguments':json.dumps({'order_id':'1001'})}}
+        turn_id=context.get('runtime',{}).get('turn_id')
+        identity=f'call_{len(tools)}'+('_'+turn_id[:8] if turn_id else '')
+        if body.get('tool_choice')=='none':name=None
+        call = {'id':identity,'type':'function','function':{'name':name,
+                'arguments':json.dumps({'product_id':'1001'} if name=='query_product' else {'order_id':'1001'})}}
         calls = ([call, {**call,'id':'second'}] if self.scenario == 'parallel' else [call]) if name else []
         content = '' if calls else (self.bad_actions if self.bad_actions is not None else '{"actions":[]}')
-        if not calls and self.require_decision_stage and '[workflow_decision]' not in messages[-1].get('content',''):
+        if not calls and self.require_decision_stage and '[workflow_decision]' not in context.get('runtime',{}).get('instruction',messages[-1].get('content','')):
             content += '\n\n请提供订单号。'
         return JSONResponse({'id':'wf','object':'chat.completion','model':'test',
             'choices':[{'index':0,'message':{'role':'assistant','content':content,'tool_calls':calls},

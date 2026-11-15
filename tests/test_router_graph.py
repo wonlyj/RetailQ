@@ -74,8 +74,9 @@ async def test_core_and_other_deny_injected_tool_calls(route):
     from retailq.errors import ServiceError
     from langchain_core.messages import AIMessage
     class Gateway:
-        async def decide_agent(self,messages,tools,*,max_tokens):
-            assert tools==[]
+        async def decide_agent(self,messages,tools,*,max_tokens,allow_tools=True):
+            assert {t.name for t in tools}=={'query_order','query_product','query_logistics'}
+            assert not allow_tools
             return AgentDecision(AIMessage(content='',tool_calls=[{'id':'injected','name':'query_order','args':{'order_id':'1001'}}]),())
     settings=Settings(_env_file=None)
     agent=AgentSteps(Gateway(),build_registry(None,ToolContext(1,'alice'),settings),settings,lambda event:None)

@@ -18,6 +18,9 @@ def compact_turn(turn):
     result = []
     for message in turn.messages:
         if isinstance(message,ToolMessage):
+            if len(message.content)<=240:
+                result.append(message.model_copy())
+                continue
             status='unknown'
             try:
                 data=json.loads(message.content)

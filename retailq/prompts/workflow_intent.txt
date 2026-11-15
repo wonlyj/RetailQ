@@ -23,3 +23,5 @@
 “证券账户的交易佣金能退回吗”→{"intent":"其他","confidence":0.9}
 “旅行团取消后退团费”→{"intent":"其他","confidence":0.9}
 历史先问物流、再退款，当前“还是先查刚才那单物流吧”→{"intent":"物流","confidence":0.98}
+
+若末尾有[context_data]资料消息，只分类current_question_index指向的用户问题，不能分类资料块本身；summaries为早期背景。索引从整个messages数组的0开始。

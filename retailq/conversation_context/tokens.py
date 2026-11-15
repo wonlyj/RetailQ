@@ -2,7 +2,7 @@
 import json
 import math
 
-from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.messages import AIMessage, ToolMessage,convert_to_openai_messages
 
 from retailq.config import Settings
 from retailq.errors import ServiceError
@@ -11,6 +11,7 @@ from retailq.conversation_context.contracts import ContextBudget
 
 class TokenEstimator:
     def __init__(self, settings: Settings):
+        self.settings = settings
         self.chinese_ratio = settings.context_chinese_token_ratio
         self.ascii_ratio = settings.context_ascii_chars_per_token
 
@@ -21,18 +22,21 @@ class TokenEstimator:
         return math.ceil(ascii_count / self.ascii_ratio + unicode_count * self.chinese_ratio + astral_count * 4)
 
     def messages(self, messages, tool_schemas=()) -> int:
+        return self.wire(convert_to_openai_messages(list(messages)),tool_schemas)
+
+    def wire(self,messages,tool_schemas=()) -> int:
         cost = 0
         for message in messages:
-            content = message.content
+            content = message.get('content') or ''
             if not isinstance(content, str):
                 content = json.dumps(content, ensure_ascii=False, separators=(',', ':'))
             cost += 8 + self.text(content)
-            if isinstance(message, AIMessage) and message.tool_calls:
-                cost += self.text(json.dumps(message.tool_calls, ensure_ascii=False, separators=(',', ':')))
-            if isinstance(message, ToolMessage):
-                cost += self.text(message.tool_call_id)
-            if message.name:
-                cost += self.text(message.name)
+            if message.get('tool_calls'):
+                cost += self.text(json.dumps(message['tool_calls'], ensure_ascii=False, separators=(',', ':')))
+            if message.get('tool_call_id'):
+                cost += self.text(message['tool_call_id'])
+            if message.get('name'):
+                cost += self.text(message['name'])
         if tool_schemas:
             cost += self.text(json.dumps(list(tool_schemas), ensure_ascii=False, separators=(',', ':')))
         return cost

@@ -47,6 +47,13 @@ def test_tokens_not_message_count_drive_layer1_demotion():
     assert project_layers(large,budget,current=current,estimator=estimator).layer1_from_msg_id == 11
 
 
+def test_small_layer2_tool_receipt_keeps_original_fact():
+    from retailq.conversation_context.projection import compact_turn
+    content='{"ok":true,"data":{"order_id":"00123","status":"待发货"}}'
+    turn=make_turn(0,result=content)
+    assert compact_turn(turn)[2].content==content
+
+
 def test_summary_trigger_is_strictly_over_budget_and_freezes_complete_range():
     from retailq.conversation_context.projection import project_layers
     settings=Settings(_env_file=None,context_window_tokens=18000)

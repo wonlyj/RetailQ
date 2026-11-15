@@ -51,7 +51,6 @@ class WorkflowState(TypedDict, total=False):
     raw_question: str
     resolved_question: str
     messages: Annotated[list[AnyMessage], add_messages]
-    model_messages: list
     context_schema_version: int
     context_snapshot: dict
     context_projection: dict

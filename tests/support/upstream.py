@@ -34,7 +34,9 @@ class ControlledUpstream:
                 if self.nonstream_delay:
                     await asyncio.sleep(self.nonstream_delay)
                 if '[workflow_resolve]' in body['messages'][0].get('content',''):
-                    content=json.dumps({'resolved_question':next(m['content'] for m in reversed(body['messages']) if m['role']=='user')},ensure_ascii=False)
+                    data=next((m['content'] for m in reversed(body['messages']) if m.get('content','').startswith('[context_data]')),None)
+                    question=body['messages'][json.loads(data.split('\n',1)[1])['current_question_index']]['content'] if data else next(m['content'] for m in reversed(body['messages']) if m['role']=='user')
+                    content=json.dumps({'resolved_question':question},ensure_ascii=False)
                 elif '[workflow_intent]' in body['messages'][0].get('content',''):
                     content='{"intent":"订单","confidence":0.9}'  # Controlled protocol, not semantics.
                 elif '[workflow_agent]' in body['messages'][0].get('content',''):

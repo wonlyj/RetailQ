@@ -51,9 +51,14 @@ def test_chat_sse_contract_and_client_history():
         assert events[-1][1] == {"finish_reason": "stop"}
         history = [{"role": "user", "content": "订单00123"}, {"role": "assistant", "content": "您好"}]
         client.post("/api/chat/stream", json={"message": "刚才订单号？", "history": history})
-        assert [m['content'] for m in upstream.requests[4][0]['messages'] if m['role']!='system'] == ['订单00123','您好','刚才订单号？']
+        second=upstream.requests[4][0]['messages']
+        assert [m['content'] for m in second if m['role']!='system' and not (m.get('content') or '').startswith('[context_data]')] == ['订单00123','您好','刚才订单号？']
+        data=json.loads(second[-1]['content'].split('\n',1)[1])
+        assert second[data['current_question_index']]['content']=='刚才订单号？'
         client.post("/api/chat/stream", json={"message": "新会话"})
-        assert [m['role'] for m in upstream.requests[8][0]['messages']] == ['system','user','system']
+        third=upstream.requests[8][0]['messages']
+        assert [m['role'] for m in third] == ['system','user','user']
+        assert third[1]['content']=='新会话' and third[2]['content'].startswith('[context_data]')
 
 
 def test_pre_stream_errors_do_not_call_model():

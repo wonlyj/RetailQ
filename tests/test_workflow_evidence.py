@@ -42,7 +42,7 @@ async def test_evidence_bundle_obeys_existing_ten_citation_public_contract():
     from retailq.api.source_schemas import CitationRecord
     class Policy:
         def allows(self,result): return True
-    steps=EvidenceSteps(lambda q:retrieval(15),Policy(),Settings(_env_file=None,context_window_tokens=100000))
+    steps=EvidenceSteps(lambda q:retrieval(15),Policy(),Settings(_env_file=None,context_window_tokens=100000,knowledge_top_k=20))
     state={'raw_question':'政策','messages':[HumanMessage(content='政策')]}
     result=await steps.gate({**state,**await steps.retrieve(state)})
     citations=result['evidence']['citations']

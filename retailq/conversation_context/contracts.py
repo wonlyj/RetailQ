@@ -86,3 +86,13 @@ class ContextProjection:
     summary_batch: SummaryBatch | None
     layer1_from_msg_id: int
     summary_upto_msg_id: int | None
+
+
+@dataclass(frozen=True)
+class InvocationContext:
+    messages: tuple[AnyMessage, ...]
+    tool_schemas: tuple[dict, ...]
+    input_tokens_estimate: int
+    stage: str
+    snapshot_id: str
+    metadata: dict

@@ -7,7 +7,16 @@ import time
 
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.types import Overwrite
-from retailq.conversation_context.history import recover_messages
+from retailq.conversation_context.history import recover_messages,HistoryLoader
+from retailq.conversation_context.repository import ContextRepository
+from retailq.conversation_context.manager import ContextManager
+from retailq.conversation_context.tokens import TokenEstimator,calculate_budget,validate_context_budget
+from retailq.conversation_context.composition import encode_projection
+from langchain_core.messages import SystemMessage
+from langchain_core.utils.function_calling import convert_to_openai_tool
+from retailq.tools.runtime import build_registry,ToolContext
+from retailq.workflow.agent import READ_TOOLS,stage_reserve
+import logging
 from sqlalchemy import inspect
 from retailq.errors import ServiceError
 from retailq.workflow.agent import AgentSteps
@@ -38,7 +47,20 @@ class WorkflowRuntime:
                 for name in ('workflow_turns','workflow_actions'):
                     if not inspect(connection).has_table(name):
                         raise ServiceError('workflow_schema_missing',503,'请先执行第五章显式数据库迁移。')
+                if not inspect(connection).has_table('conversation_summaries'):
+                    raise ServiceError('context_schema_missing',503,'请先执行第七章显式会话上下文迁移。')
         await asyncio.to_thread(check_schema)
+        estimator=TokenEstimator(settings)
+        prompt=(Path(__file__).resolve().parents[1]/'prompts/workflow_agent.txt').read_text(encoding='utf-8')
+        tools=[t for t in build_registry(None,ToolContext(0,'startup'),settings).tools if t.name in READ_TOOLS]
+        schemas=[convert_to_openai_tool(t,strict=True) for t in tools]
+        static_cost=estimator.messages([SystemMessage(content=prompt)],schemas)+stage_reserve(settings)
+        budget=calculate_budget(settings,static_prefix_tokens=static_cost)
+        logging.getLogger('retailq.context').info(json.dumps({'event':'context budget','history_tokens':budget.history_tokens,
+            'layer1_tokens':budget.layer1_tokens,'layer2_tokens':budget.layer2_tokens,'breakdown':budget.breakdown},ensure_ascii=False))
+        validate_context_budget(budget)
+        instance.context=ContextManager(ContextRepository(repository.database),HistoryLoader(repository,chat_repository),estimator,settings)
+        instance.context.static_prefix_tokens=static_cost
         lease=None
         deadline=time.monotonic()+5
         while lease is None:
@@ -106,10 +128,15 @@ class WorkflowRuntime:
         else:
             known={message.id for message in old.values.get('messages',[])}
             messages=[message for message in complete if message.id not in known]
+        projection=await self.context.prepare(turn.ref.conversation_id,turn.user_id,
+            state={'messages':complete},current_user_message_id=turn.ref.user_message_id)
+        turn.prepared=type(turn.prepared)(input_tokens_estimate=self.context.estimator.messages([
+            *projection.layer2_messages,*projection.layer1_messages,*projection.current_messages]),
+            dropped_history_messages=len(complete)-len(projection.layer1_messages)-len(projection.layer2_messages)-len(projection.current_messages))
         return {'turn_id':turn.ref.turn_id,'user_message_id':turn.ref.user_message_id,
             'conversation_id':turn.ref.conversation_id,'user_id':turn.user_id,'raw_question':turn.raw_question,
-            'resolved_question':turn.raw_question,'messages':messages,'model_messages':turn.prepared.messages,
-            'context_schema_version':7,'context_snapshot':{},'context_projection':{},'event_ids':[], 'intent':'','route':'',
+            'resolved_question':turn.raw_question,'messages':messages,
+            'context_schema_version':7,'context_snapshot':{'snapshot_id':projection.snapshot_id},'context_projection':encode_projection(projection),'event_ids':[], 'intent':'','route':'',
             'evidence':{},'gate':None,'agent':{},'answer':'','finish_reason':None,'actions':[],
             'final_message_id':None,'trace':[],'status':'active','router_version':6,'confidence':0,
             'preprocess_calls':{},'query_plan':{},'queries':[],'policy_mode':None,'order_id':None,

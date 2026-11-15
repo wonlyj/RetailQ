@@ -124,11 +124,11 @@ assert calculate_budget(demo_settings, static_prefix_tokens=2400, summary_tokens
 
 **Interfaces:** `project_layers(snapshot: ContextSnapshot, budget: ContextBudget, *, current: tuple[AnyMessage,...], estimator: TokenEstimator) -> ContextProjection`（纯函数）；`ContextManager(repository, history_loader, estimator, settings).prepare(cid, user_id, *, state: dict, current_user_message_id: int) -> ContextProjection`（async，SQL 在线程）；`.after_turn(cid, user_id, *, state: dict) -> ContextProjection`（async）；`.set_summary_scheduler(schedule: Callable[[SummaryBatch],bool]) -> None`（T7 注入，未注入时只返回待处理批次，不能同步摘要）。
 
-- [ ] **Step 1 — 写红测试。** L1 与原文/工具 JSON 逐字相等；L2 用户 emoji/数字/前导零/长中文不改，客服只取前60 Unicode 字符；工具历史成对保留 function call + 单行 result 标识（固定选择此合法协议形式，不在实施时再摇摆）。单行标识含 tool_name/call_id/ok 状态；不把其中的原工具大 JSON 当普通消息尾巴漏入。只完整轮降级、L1 移动而行数/hash 不变；L2 token 1695 时不触发、1696 才有 batch，不能用消息数判断。断言 batch.upto 是捕获 L1 起点之前最后完成轮，等待订单/当前轮永不入 batch。
-- [ ] **Step 2 — 跑红。** `.\.venv\Scripts\python.exe -m pytest tests/test_context_layers.py tests/test_context_manager.py -q`。
-- [ ] **Step 3 — 实现投影和边界协调。** 用 trim_messages(strategy=last,allow_partial=False,start_on=human) 找候选后校验完整轮/工具 pair，再 advance_layer1 CAS；旧摘要只作为段落数据不重新摘要。降级后重新读取已提交边界生成请求快照，CAS 失败最多重读一次再明确冲突，不无限重试。只读投影不能改原 State；摘要 pending 时 L2 可临时借 H 剩余空间，总量仍受 H 限制，超限时仅裁模型历史、保存 pending_omitted 精确轮范围。当前轮始终保留；当前轮本身超峰值/窗口就明确错误，不截 user 原话。G 使用摘要实际注入量增长，早期段落不暗删。
-- [ ] **Step 4 — 跑绿和极端回归。** 上述测试 PASS；默认 24 个典型完整轮的固定历史无降级/无 batch，18000 同输入能降级并形成 batch。用两份同数目但工具 payload 大小不同的历史证明按 token 分层；用大段摘要证明 H 减少、不改段落。Layer1 全部降级时锚点可指向当前新用户 ID（没有“硬保留一轮”突破 H 的后门），当前轮仍不参与摘要。
-- [ ] **Step 5 — 追记与提交。** 记录两个锚点前后值及投影不修改原文证据；提交 `feat: project three context layers without rewriting history`。
+- [x] **Step 1 — 写红测试。** L1 与原文/工具 JSON 逐字相等；L2 用户 emoji/数字/前导零/长中文不改，客服只取前60 Unicode 字符；工具历史成对保留 function call + 单行 result 标识（固定选择此合法协议形式，不在实施时再摇摆）。单行标识含 tool_name/call_id/ok 状态；不把其中的原工具大 JSON 当普通消息尾巴漏入。只完整轮降级、L1 移动而行数/hash 不变；L2 token 1695 时不触发、1696 才有 batch，不能用消息数判断。断言 batch.upto 是捕获 L1 起点之前最后完成轮，等待订单/当前轮永不入 batch。
+- [x] **Step 2 — 跑红。** `.\.venv\Scripts\python.exe -m pytest tests/test_context_layers.py tests/test_context_manager.py -q`。
+- [x] **Step 3 — 实现投影和边界协调。** 用 trim_messages(strategy=last,allow_partial=False,start_on=human) 找候选后校验完整轮/工具 pair，再 advance_layer1 CAS；旧摘要只作为段落数据不重新摘要。降级后重新读取已提交边界生成请求快照，CAS 失败最多重读一次再明确冲突，不无限重试。只读投影不能改原 State；摘要 pending 时 L2 可临时借 H 剩余空间，总量仍受 H 限制，超限时仅裁模型历史、保存 pending_omitted 精确轮范围。当前轮始终保留；当前轮本身超峰值/窗口就明确错误，不截 user 原话。G 使用摘要实际注入量增长，早期段落不暗删。
+- [x] **Step 4 — 跑绿和极端回归。** 上述测试 PASS；默认 24 个典型完整轮的固定历史无降级/无 batch，18000 同输入能降级并形成 batch。用两份同数目但工具 payload 大小不同的历史证明按 token 分层；用大段摘要证明 H 减少、不改段落。Layer1 全部降级时锚点可指向当前新用户 ID（没有“硬保留一轮”突破 H 的后门），当前轮仍不参与摘要。
+- [x] **Step 5 — 追记与提交。** 记录两个锚点前后值及投影不修改原文证据；提交 `feat: project three context layers without rewriting history`。
 
 ### Task 6: 固定前缀、真实模型输入边界与逐次上下文日志
 

@@ -29,6 +29,8 @@ def complete_ranges(session, cid):
         turn = turns.get(user.id)
         if turn is not None:
             final_id = turn.final_message_id if turn.status in ('completed','limited') else None
+            if final_id is None and turn.status in ('failed','interrupted','cancelled'):
+                final_id = user.id  # Terminal request remains an unresolved fact; never fabricate an answer.
         else:
             answers = [m for m in group[1:] if m.role=='assistant' and m.content and not m.tool_calls]
             final_id = answers[-1].id if answers else None

@@ -72,3 +72,17 @@ class SummaryResult:
     content: str
     input_tokens_estimate: int
     output_tokens_estimate: int
+
+
+@dataclass(frozen=True)
+class ContextProjection:
+    snapshot_id: str
+    budget: ContextBudget
+    summaries: tuple[SummarySegment, ...]
+    layer2_messages: tuple[AnyMessage, ...]
+    layer1_messages: tuple[AnyMessage, ...]
+    current_messages: tuple[AnyMessage, ...]
+    pending_omitted: tuple[tuple[int, int], ...]
+    summary_batch: SummaryBatch | None
+    layer1_from_msg_id: int
+    summary_upto_msg_id: int | None

@@ -110,3 +110,25 @@ def test_history_readable_when_budget_insufficient_with_valid_citations(test_dat
         assert isinstance(row['citations'][0]['chunk_id'],str)
     assert facts(test_database)==before
 
+
+def test_legacy_rag_citations_and_source_binding_survive_server_restore(test_database):
+    from dataclasses import asdict
+    import json
+    from retailq.knowledge.answer import prepare_bundle
+    from tests.test_rag_answer import retrieval
+    bundle=prepare_bundle(retrieval(1),system_prompt='政策',input_budget=6000)
+    with test_database.sessions.begin() as session:
+        c=Conversation(user_id='HistoryOwner');session.add(c);session.flush();cid=c.id
+        session.add(Message(conversation_id=cid,role='user',content='旧运费咨询'))
+        answer=Message(conversation_id=cid,role='assistant',content='旧回答10元[1]');session.add(answer);session.flush();mid=answer.id
+        payload={'rag_finalization':{'assistant_message_id':mid},'rag_evidence':{'citations':[asdict(x) for x in bundle.citations]}}
+        session.add(Message(conversation_id=cid,role='tool',tool_call_id='legacy-rag',content=json.dumps(payload,ensure_ascii=False)))
+    before=facts(test_database)
+    with TestClient(create_app(local_settings())) as client:
+        row=client.get(f'/api/conversations/{cid}/messages',params={'user_id':'HistoryOwner'}).json()['messages'][-1]
+        assert row['content']=='旧回答10元[1]' and row['citations'][0]['number']==1
+        assert row['tool_call_id']=='legacy-rag' and row['turn_id'] is None
+        response=client.get(f'/api/conversations/{cid}/tool-calls/legacy-rag/sources',params={'user_id':'HistoryOwner'})
+        assert response.status_code==200 and response.json()['citations']==row['citations']
+    assert facts(test_database)==before
+

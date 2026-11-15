@@ -43,8 +43,10 @@ def test_extract_validation_and_missing_config():
     ({"nonstream_delay": 0.5}, 504, "upstream_timeout"),
 ])
 def test_extract_failure_status(kwargs, status, code):
+    if 'nonstream_delay' in kwargs:
+        kwargs={**kwargs,'nonstream_delay':2}
     upstream = ControlledUpstream(**kwargs)
-    with run_server(upstream.app) as url, TestClient(create_app(settings_for(url, model_timeout_seconds=0.2))) as client:
+    with run_server(upstream.app) as url, TestClient(create_app(settings_for(url, model_timeout_seconds=1))) as client:
         response = client.post("/api/after-sales/extract", json={"description": "退款"})
         assert response.status_code == status
         assert response.json()["error"]["code"] == code

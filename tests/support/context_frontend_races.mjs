@@ -7,6 +7,7 @@ class Element {
  append(...x){this.children.push(...x);} replaceChildren(...x){this.children=x;} addEventListener(n,f){this.handlers[n]=f;}
  setAttribute(){} contains(){return false;} focus(){} scrollTo(){} get firstChild(){return this.children[0]||new Element();}
  querySelector(){return new Element();} querySelectorAll(){return [];} showModal(){} close(){}
+ async click(){if(!this.disabled)return this.handlers.click?.({preventDefault(){}});}
 }
 const elements=new Map(),el=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);};
 const storage=new Map();let count=0;const issued=[];
@@ -23,7 +24,7 @@ const fetch=async(path,options)=>{
  if(path.includes('/pending?'))return response({pending:null});
  if(path.includes('/messages?')){
   if(scenario==='failure')throw Error('offline');
-  if(scenario==='race'&&path.includes('/1/'))return slow.promise;
+  if(['race','history-controls'].includes(scenario)&&path.includes('/1/'))return slow.promise;
   return response({conversation_id:path.split('/')[3],messages:Array.from({length:240},(_,i)=>raw(i+1,path.includes('/2/')?'B':'A'))});
  }
  throw Error('unexpected '+path);
@@ -37,7 +38,7 @@ const modules=new Map();
 async function load(name){
  if(modules.has(name))return modules.get(name);
  let source=await fs.readFile(new URL('../../retailq/web/'+name,import.meta.url),'utf8');
- if(name==='app.js')source+='\nexport { selectSession,refreshConversations,newSession,current,send,sessions };\nexport function setBusy(x){busy=x;}';
+ if(name==='app.js')source+='\nexport { selectSession,refreshConversations,newSession,current,send,sessions,resumeOrder };\nexport function setBusy(x){busy=x;}';
  const m=new vm.SourceTextModule(source,{context});modules.set(name,m);
  await m.link(s=>load(s.replace('./','')));return m;
 }
@@ -62,6 +63,28 @@ if(scenario==='full'){
  assert.equal(api.sessions.filter(x=>x.conversationId).length,25);
 }else if(scenario==='busy'){
  const old=api.current();api.setBusy(true);await api.selectSession(api.sessions.find(x=>x.conversationId===1));assert.equal(api.current(),old);
+}else if(scenario==='history-controls'){
+ const session=api.sessions.find(s=>s.conversationId===1),tid='a'.repeat(32);
+ const selector={conversation_id:1,turn_id:tid,interrupt_id:'saved',options:[{order_id:'1001',product_name:'杯子',amount:89,status:'已完成',source:'demo'}]};
+ const ticketMessage={id:'cached-ticket',turnId:'ui-ticket',serverMessageId:'2',workflowTurnId:tid,conversationId:1,role:'assistant',text:'请选择操作',status:'complete',toolTrace:[],
+ actions:[{action_id:'b'.repeat(32),kind:'ticket',status:'offered',verified:true,origin_assistant_message_id:'2'}]};
+ const message={id:'cached-selector',turnId:'ui-turn',workflowTurnId:tid,conversationId:1,role:'assistant',text:'请选择订单',status:'waiting_order',toolTrace:[],orderSelector:selector};
+ Object.assign(session,{messages:[ticketMessage,message],historyLoaded:true,pendingOrder:selector,pendingVerified:true});
+ const pending=api.selectSession(session);
+ const find=(node,predicate)=>predicate(node)?node:node.children?.filter(x=>x&&typeof x==='object').map(x=>find(x,predicate)).find(Boolean);
+ const card=find(el('messages'),n=>n.dataset?.orderId==='1001');assert.ok(card);assert.equal(card.disabled,true);
+ const ticket=find(el('messages'),n=>n.dataset?.kind==='ticket');assert.ok(ticket);assert.equal(ticket.disabled,true);await ticket.click();
+ await card.click();await api.resumeOrder(session,message,{order_id:'1001'});
+ assert.equal(selector.selection,undefined);assert.equal(selector.request_key,undefined);
+ assert.equal(ticketMessage.actions[0].verified,false);assert.equal(issued.filter(x=>x.options?.method==='POST').length,0);
+ slow.resolve(response({conversation_id:'1',messages:[]}));await pending;
+}else if(scenario==='legacy-citations'){
+ const {restoreConversationMessages}=modules.get('conversations.js').namespace;
+ const citation={number:1,chunk_id:'3',text:'旧条款',section_path:'旧条款',source_key:'review',source_version:''};
+ const row={...raw(2),citations:[citation],tool_call_id:'legacy-rag'};
+ for(const cache of [[],[{id:'cached',serverMessageId:'2',turnId:'old-ui',citations:[citation],toolCallId:'legacy-rag'}]]){
+  const restored=restoreConversationMessages([row],cache,1)[0];assert.equal(restored.toolCallId,'legacy-rag');assert.equal(restored.citations[0].number,1);
+ }
 }else if(scenario==='restore'){
  const {restoreConversationMessages}=modules.get('conversations.js').namespace;
  const tid='a'.repeat(32),mid='2',aid='b'.repeat(32);

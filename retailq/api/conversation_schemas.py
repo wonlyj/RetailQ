@@ -25,6 +25,7 @@ class ConversationMessage(BaseModel):
     status:str
     citations:list[PublicCitation]
     actions:list[dict]
+    tool_call_id:str|None=None
 
 
 class ConversationHistory(BaseModel):

@@ -35,6 +35,6 @@ class IntentClassifier:
         invocation=compose_invocation(projection,stage='intent',static_prompt=self.prompt,raw_question=state['raw_question'],
             resolved_question=state.get('resolved_question',state['raw_question']),evidence={},dynamic_data={'stage':'intent'},
             current_messages=projection.current_messages,tool_schemas=(),estimator=estimator)
-        with invocation_scope(invocation,conversation_id=state.get('conversation_id'),turn_id=state.get('turn_id'),event='history_ctx'):
+        with invocation_scope(invocation,conversation_id=state.get('conversation_id'),turn_id=state.get('turn_id'),event='history_ctx',user_id=state.get('user_id')):
             value,patch=await run_stage(self.gateway,self.settings,state,'intent',list(invocation.messages),256,observer=self.observer,deadline=self.deadline)
         return {**patch,'intent':value.intent,'confidence':value.confidence,'route':route_intent(value.intent)}

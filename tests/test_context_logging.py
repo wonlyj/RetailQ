@@ -76,3 +76,21 @@ async def test_invalid_agent_control_has_raw_diagnostic_before_rejection(caplog)
         assert rows[-1]['content']=='{"actions":["none"]}'
         assert 'synthetic-secret' not in caplog.text
     finally:await gateway.aclose()
+
+
+@pytest.mark.anyio
+async def test_deepseek_intent_json_control_opts_out_of_reasoning_only_for_intent():
+    from retailq.gateway import OpenAIModelGateway
+    from tests.test_gateway import settings_for
+    from tests.support.upstream import ControlledUpstream
+    from langchain_core.messages import SystemMessage,HumanMessage
+    peer=ControlledUpstream()
+    with run_server(peer.app) as url:
+        gateway=OpenAIModelGateway(settings_for(url))
+        gateway.settings=gateway.settings.model_copy(update={'openai_base_url':'https://api.deepseek.com','openai_model':'deepseek-flash'})
+        try:
+            await gateway.classify_intent([SystemMessage('[workflow_intent] JSON'),HumanMessage('订单1001')],max_tokens=256)
+            assert peer.requests[-1][0].get('thinking')=={'type':'disabled'}
+            await gateway.resolve_query([SystemMessage('[workflow_resolve] JSON'),HumanMessage('订单1001')],max_tokens=256)
+            assert 'thinking' not in peer.requests[-1][0]
+        finally:await gateway.aclose()

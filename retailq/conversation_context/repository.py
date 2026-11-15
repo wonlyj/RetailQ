@@ -33,7 +33,7 @@ def complete_ranges(session, cid):
                 final_id = user.id  # Terminal request remains an unresolved fact; never fabricate an answer.
         else:
             answers = [m for m in group[1:] if m.role=='assistant' and m.content and not m.tool_calls]
-            final_id = answers[-1].id if answers else None
+            final_id = answers[-1].id if answers else user.id  # Legacy disconnected request: unresolved terminal coverage.
         result.append((user.id,final_id))
     return result
 

@@ -19,6 +19,10 @@ def public_citation(item):
 
 def _repository(request):
     service = getattr(request.app.state, 'chat_service', None)
+    queries=getattr(request.app.state,'conversation_queries',None)
+    if service is None and queries is not None:
+        from retailq.repositories import ChatRepository
+        return ChatRepository(queries.database)
     if service is None: raise ServiceError('database_not_configured', 503, '数据库未配置。')
     return service.repository
 

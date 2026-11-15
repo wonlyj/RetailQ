@@ -39,6 +39,7 @@ export function restoreConversationMessages(rows,cached=[],cid=null) {
     const old=cached.find(m=>m.serverMessageId===row.id) || cached.find(m=>row.turn_id && m.workflowTurnId===row.turn_id && m.role===row.role);
     const message={...old,id:old?.id || `server-message-${row.id}`,turnId:old?.turnId || row.turn_id || `legacy-${row.id}`,
       serverMessageId:row.id,workflowTurnId:row.turn_id,conversationId:cid,role:row.role,text:row.content,
+      toolCallId:row.tool_call_id || undefined,
       createdAt:row.created_at,status:['complete','completed','limited'].includes(row.status)?'complete':row.status,
       citations:Array.isArray(row.citations)?row.citations:[],toolTrace:old?.toolTrace || [],actions:row.actions || []};
     try {message.actions=restoredActions(message,cid).map(a=>({...a,verified:false,needsCheck:a.kind==='ticket'}));}

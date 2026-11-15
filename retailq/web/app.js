@@ -21,6 +21,9 @@ import { fetchConversations, fetchConversationMessages, mergeConversationList, r
     sessionStorage.setItem(identityKey, userId);
   } catch { userId = `demo-${uid()}`; }
   const current = () => sessions.find((session) => session.id === activeId);
+  const historyControlsBlocked = session => busy || current()?.id !== session?.id || session?.historyLoading ||
+    session?.historyChecking || session?.historyError || ((session?.conversationId || session?.serverConversationId) && !session?.historyLoaded) ||
+    (session?.serverConversationId && !session?.conversationId);
   function validCitations(value) {
     if (!Array.isArray(value) || value.length > 10) return [];
     const numbers = new Set();
@@ -150,6 +153,11 @@ import { fetchConversations, fetchConversationMessages, mergeConversationList, r
     if (busy) return;
     const sequence = ++historySequence, cid = session.serverConversationId || session.conversationId;
     activeId = session.id; session.historyError = false; session.historyLoading = Boolean(cid);
+    session.historyChecking = Boolean(cid); session.pendingVerified = false;
+    if (session.pendingOrder) session.pendingOrder.uncertain = true;
+    for (const message of session.messages) for (const action of message.actions || []) {
+      action.verified = false; action.needsCheck = action.kind === 'ticket';
+    }
     persist(); render(); closeNav();
     if (!cid) return;
     try {
@@ -158,11 +166,16 @@ import { fetchConversations, fetchConversationMessages, mergeConversationList, r
       session.messages = restoreConversationMessages(rows, session.messages, session.conversationId);
       session.messages.forEach(m => { m.citations = validCitations(m.citations); });
       session.historyLoaded = true; session.historyLoading = false;
-      persist(); render(); await refreshPending(session);
+      persist(); render();
+      if (await refreshPending(session) === false) session.historyError = true;
     } catch {
       if (sequence !== historySequence || current()?.id !== session.id) return;
       session.historyLoading = false; session.historyError = true;
       render();
+    } finally {
+      if (sequence === historySequence && current()?.id === session.id) {
+        session.historyChecking = false; render();
+      }
     }
   }
   // Build a small, safe Markdown subset from DOM text nodes. Model and user
@@ -338,7 +351,7 @@ import { fetchConversations, fetchConversationMessages, mergeConversationList, r
     } else body.textContent = message.status === 'waiting_order' ? '请选择一笔订单，选定后将继续本次咨询。' : message.role === "assistant" ? "本次未收到完整回复。" : "";
     tools.replaceChildren();
     if (elements.actions) renderActions(elements.actions, message, {
-      userId, isBusy: () => busy,
+      userId, isBusy: () => historyControlsBlocked(elements.session),
       request: async (path, options = {}) => {
         const timeout = new AbortController(); const timer = setTimeout(() => timeout.abort(), 10000);
         try {
@@ -361,7 +374,7 @@ import { fetchConversations, fetchConversationMessages, mergeConversationList, r
       },
     });
     if (elements.actions && message.orderSelector) renderOrderSelector(elements.actions, message.orderSelector, {
-      isBusy: () => busy,
+      isBusy: () => historyControlsBlocked(elements.session),
       select: orderId => void resumeOrder(elements.session, message, {order_id: orderId}),
       cancel: () => void resumeOrder(elements.session, message, {cancel: true}),
       check: () => void refreshPending(elements.session, true),
@@ -431,7 +444,7 @@ import { fetchConversations, fetchConversationMessages, mergeConversationList, r
   }
   function syncControls() {
     const session = current();
-    const unavailable = session?.historyLoading || ((session?.conversationId || session?.serverConversationId) && !session?.historyLoaded) || (session?.serverConversationId && !session?.conversationId);
+    const unavailable = session?.historyLoading || session?.historyChecking || ((session?.conversationId || session?.serverConversationId) && !session?.historyLoaded) || (session?.serverConversationId && !session?.conversationId);
     $("sendButton").disabled = !busy && (!$("messageInput").value.trim() || Boolean(session?.pendingOrder) || Boolean(unavailable));
     $("messageInput").placeholder = current()?.pendingOrder ? '请先选择订单，或取消后继续咨询' : '描述您的购物问题';
     $("sendButton").classList.toggle("stopping", busy);
@@ -473,7 +486,7 @@ import { fetchConversations, fetchConversationMessages, mergeConversationList, r
     text = text.trim();
     if (text.length > 8000) { notify("单条消息请控制在8000字以内。"); return; }
     const session = current();
-    if (session.historyLoading || ((session.conversationId || session.serverConversationId) && !session.historyLoaded) || (session.serverConversationId && !session.conversationId)) return;
+    if (session.historyLoading || session.historyChecking || ((session.conversationId || session.serverConversationId) && !session.historyLoaded) || (session.serverConversationId && !session.conversationId)) return;
     if (!resume && session.pendingOrder) { notify('请先选择订单或取消本次选择。'); return; }
     const history = historyFor(session);
     const turnId = uid();
@@ -552,7 +565,7 @@ import { fetchConversations, fetchConversationMessages, mergeConversationList, r
             const selector = validateSelector(payload);
             if (assistant.orderSelector) throw new Error('重复的订单选择信息。');
             if (selector.conversation_id !== session.conversationId || selector.turn_id !== assistant.workflowTurnId) throw new Error('订单选择所属会话不匹配。');
-            session.pendingOrder = selector; assistant.orderSelector = selector; assistant.conversationId = session.conversationId; persist();
+            session.pendingOrder = selector; session.pendingVerified = true; assistant.orderSelector = selector; assistant.conversationId = session.conversationId; persist();
           } else if (event === 'paused') {
             if (!assistant.orderSelector || payload.conversation_id !== session.conversationId || payload.turn_id !== assistant.workflowTurnId || payload.interrupt_id !== assistant.orderSelector.interrupt_id) throw new Error('暂停信息不完整。');
             terminal = 'paused';
@@ -636,7 +649,7 @@ import { fetchConversations, fetchConversationMessages, mergeConversationList, r
     }
   }
   async function resumeOrder(session, message, selection) {
-    if (busy || current()?.id !== session.id) return;
+    if (historyControlsBlocked(session) || !session.pendingVerified) return;
     const selector = session.pendingOrder;
     if (!selector) return;
     if (selector.selection && JSON.stringify(selector.selection) !== JSON.stringify(selection)) { notify('请先核查已提交的选择。'); return; }
@@ -654,7 +667,7 @@ import { fetchConversations, fetchConversationMessages, mergeConversationList, r
         const status = await response.json();
         const message = session.messages.find(m => m.workflowTurnId === saved.turn_id && m.role === 'assistant');
         if (['completed', 'limited', 'cancelled'].includes(status.status) || status.status === 'waiting_order') {
-          if (message) { saved.uncertain = false; await resumeOrder(session, message, saved.selection); return; }
+          if (message) { session.pendingVerified = true; saved.uncertain = false; await resumeOrder(session, message, saved.selection); return true; }
         }
         if (status.status === 'active') { notify('该请求仍在处理中，请稍后核查。'); return; }
         if (['failed', 'interrupted'].includes(status.status)) {
@@ -668,6 +681,7 @@ import { fetchConversations, fetchConversationMessages, mergeConversationList, r
       if (!response.ok) throw new Error(payload?.error?.message || '暂时无法核查订单选择。');
       if (payload.pending) {
         const selector = validateSelector(payload.pending);
+        if (selector.conversation_id !== session.conversationId) throw new Error('订单选择所属会话不匹配。');
         const prior = session.pendingOrder;
         if (prior?.interrupt_id === selector.interrupt_id) Object.assign(selector, {request_key: prior.request_key, selection: prior.selection,
           selected_order: prior.selected_order, uncertain: Boolean(prior.selection)});
@@ -684,8 +698,10 @@ import { fetchConversations, fetchConversationMessages, mergeConversationList, r
         const message = session.messages.find(m => m.workflowTurnId === session.pendingOrder.turn_id && m.role === 'assistant');
         if (message) message.orderSelector = session.pendingOrder;
       }
+      session.pendingVerified = true;
       persist(); if (current()?.id === session.id) render();
-    } catch (error) { if (checkResult) notify(error.message); }
+      return true;
+    } catch (error) { session.pendingVerified = false; if (checkResult) notify(error.message); return false; }
   }
   $("chatForm").addEventListener("submit", (event) => { event.preventDefault(); void send($("messageInput").value); });
   $('retryHistory').addEventListener('click', () => { void selectSession(current()); });

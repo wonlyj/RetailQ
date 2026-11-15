@@ -38,6 +38,16 @@ def validate_profile(profile,identity):
     if identity.get('context_config')!=wanted:raise ValueError('Server configuration differs from requested profile; no questions sent')
 
 
+def export_run_log(events,report,target):
+    cid=str(report['conversation_id']);uid=report['user_id']
+    turns={r.get('turn_id') for r in report['rows']}
+    # Untagged legacy receipts are attributable only by this run's unique turn IDs.
+    selected=[e for e in events if str(e.get('conversation_id'))==cid and
+        (e.get('user_id')==uid or (not e.get('user_id') and e.get('turn_id') in turns))]
+    Path(target).write_text(''.join(json.dumps(e,ensure_ascii=False)+'\n' for e in selected),encoding='utf-8')
+    return selected
+
+
 def run(profile,base,output):
     from urllib.parse import urlencode,urlsplit
     if urlsplit(base).hostname not in ('127.0.0.1','localhost','::1'):raise ValueError('Use local server only')
@@ -87,7 +97,7 @@ def run(profile,base,output):
             while True:
                 with log.open('rb') as handle:handle.seek(offset);lines=handle.read().decode('utf-8').splitlines()
                 context=[json.loads(line) for line in lines if line.startswith('{')]
-                selected=[e for e in context if e.get('conversation_id')==cid]
+                selected=[e for e in context if e.get('conversation_id')==cid and e.get('user_id')==uid]
                 triggers=[e for e in selected if e.get('event')=='summary trigger']
                 settled={e.get('batch_id') for e in selected if e.get('event') in ('summary done','summary fail','summary skip') and e.get('reason')!='local_inflight'}
                 if all(e['batch_id'] in settled for e in triggers) or time.monotonic()>deadline:break
@@ -99,8 +109,8 @@ def run(profile,base,output):
         report['audits'].append(json_request(base,'/api/workflow/identity?'+urlencode({'conversation_id':cid,'user_id':uid}))['context_audit'])
     if log.exists():
         with log.open('rb') as handle:handle.seek(offset);text=handle.read().decode('utf-8')
-        (target/'app.log').write_text(text,encoding='utf-8')
-        report['events']=[e for line in text.splitlines() if line.startswith('{') for e in [json.loads(line)] if e.get('conversation_id')==cid]
+        entries=[json.loads(line) for line in text.splitlines() if line.startswith('{')]
+        report['events']=export_run_log(entries,report,target/'app.log')
     report['run_complete']=len(report['rows'])==len(cases)
     report['summary']=summarize_report(report);write(path,report)
     return report

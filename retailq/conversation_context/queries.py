@@ -1,5 +1,6 @@
 """Read models for server history; never invoke a model or advance context."""
 from collections import defaultdict
+import json
 
 from sqlalchemy import select
 
@@ -37,9 +38,27 @@ class ConversationQueries:
             actions=defaultdict(list)
             for action in session.scalars(select(WorkflowAction).join(WorkflowTurn).where(WorkflowTurn.conversation_id==cid).order_by(WorkflowAction.created_at,WorkflowAction.action_id)):
                 actions[action.origin_assistant_message_id].append(action)
+            raw_by_id={m.id:m for m in rows}
+            legacy={}
+            for tool in session.scalars(select(Message).where(Message.conversation_id==cid,Message.role=='tool').order_by(Message.id)):
+                try:
+                    payload=json.loads(tool.content)
+                    final=payload.get('rag_finalization')
+                    if not final:continue
+                    mid=final['assistant_message_id']
+                    if type(mid) is not int or mid not in raw_by_id or raw_by_id[mid].role!='assistant':continue
+                    try:
+                        entries=payload['rag_evidence']['citations']
+                        if not isinstance(entries,list) or len(entries)>10 or not tool.tool_call_id:raise ValueError('legacy binding')
+                        items=[CitationRecord.model_validate(c) for c in entries]
+                        if [c.number for c in items]!=list(range(1,len(items)+1)):raise ValueError('legacy sequence')
+                        value=([public_citation(c).model_dump() for c in items],tool.tool_call_id,False)
+                    except (KeyError,TypeError,ValueError):value=([],None,True)
+                    legacy[mid]=value if mid not in legacy else ([],None,True)
+                except (ValueError,TypeError,KeyError,AttributeError):continue
             result=[]
             for row in rows:
-                turn=by_message.get(row.id);status=turn.status if turn else 'complete';citations=[];views=[]
+                turn=by_message.get(row.id);status=turn.status if turn else 'complete';citations=[];views=[];tool_call_id=None
                 if turn and row.role=='assistant':
                     try:
                         payload=turn.payload;final=payload['final']
@@ -52,6 +71,9 @@ class ConversationQueries:
                         views=[action_view(a,payload.get('ticket_bindings',{}).get(a.action_id)) for a in actions[row.id]]
                     except (ValueError,TypeError,KeyError,AttributeError):
                         status='metadata_invalid';citations=[];views=[]
+                elif row.role=='assistant' and row.id in legacy:
+                    citations,tool_call_id,invalid=legacy[row.id]
+                    if invalid:status='metadata_invalid'
                 result.append({'id':str(row.id),'role':row.role,'content':row.content,'created_at':row.created_at.isoformat(),
-                    'turn_id':turn.turn_id if turn else None,'status':status,'citations':citations,'actions':views})
+                    'turn_id':turn.turn_id if turn else None,'status':status,'citations':citations,'actions':views,'tool_call_id':tool_call_id})
             return tuple(result)

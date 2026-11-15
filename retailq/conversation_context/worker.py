@@ -20,7 +20,7 @@ class SummaryWorker:
         self.tasks=set();self.inflight=set();self.closing=False
 
     def _log(self,event,batch,started=None,**extra):
-        data={'event':'summary '+event,'conversation_id':batch.conversation_id,'batch_id':batch.batch_id,
+        data={'event':'summary '+event,'conversation_id':batch.conversation_id,'user_id':batch.user_id,'batch_id':batch.batch_id,
               'from_msg_id':batch.from_msg_id,'upto_msg_id':batch.upto_msg_id,
               'captured_layer1_from_msg_id':batch.captured_layer1_from_msg_id,
               'expected_summary_upto_msg_id':batch.expected_summary_upto_msg_id,
@@ -61,7 +61,7 @@ class SummaryWorker:
                 'estimator':{'context_chinese_token_ratio':self.estimator.chinese_ratio,'context_ascii_chars_per_token':self.estimator.ascii_ratio},
                 'from_msg_id':batch.from_msg_id,'upto_msg_id':batch.upto_msg_id}
             context=InvocationContext(tuple(messages),(),cost,'summary',batch.batch_id,metadata)
-            with invocation_scope(context,conversation_id=batch.conversation_id,turn_id=batch.batch_id,event='summary_ctx'):
+            with invocation_scope(context,conversation_id=batch.conversation_id,turn_id=batch.batch_id,event='summary_ctx',user_id=batch.user_id):
                 async with asyncio.timeout(self.settings.context_summary_timeout_seconds):
                     result=await self.gateway.summarize_context(messages,max_tokens=cap)
             committing=True

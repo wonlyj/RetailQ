@@ -178,6 +178,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             snap=await asyncio.to_thread(ContextRepository(runtime.repository.database).load_snapshot,conversation_id,user_id)
             checkpoint=await runtime.snapshot(conversation_id)
             value['context_audit']={'summary_upto_msg_id':snap.summary_upto_msg_id,'layer1_from_msg_id':snap.layer1_from_msg_id,
+                **{k:checkpoint.values.get(k) for k in ('turn_id','raw_question','resolved_question','user_message_id','final_message_id')},
                 'summaries':[asdict(s) for s in snap.summaries],
                 'checkpoint':{'id':(checkpoint.config or {}).get('configurable',{}).get('checkpoint_id'),
                     'messages':[{'id':m.id,'type':m.type,'sha256':sha256(json.dumps(m.content,ensure_ascii=False,sort_keys=True).encode('utf-8')).hexdigest()}

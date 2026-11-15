@@ -47,7 +47,7 @@ class ContextManager:
                 if fresh.layer1_from_msg_id!=projection.layer1_from_msg_id:
                     raise ServiceError('context_boundary_conflict',409,'上下文边界已变化，请重试本轮。')
             elif snapshot.layer1_from_msg_id is not None or (turns and projection.layer1_from_msg_id>turns[0].user_message_id):
-                logger.info(json.dumps({'event':'context demote','conversation_id':cid,'from':snapshot.layer1_from_msg_id,
+                logger.info(json.dumps({'event':'context demote','conversation_id':cid,'user_id':user_id,'from':snapshot.layer1_from_msg_id,
                     'to':projection.layer1_from_msg_id,'message':f'层1 降级 {snapshot.layer1_from_msg_id}→{projection.layer1_from_msg_id}'},ensure_ascii=False))
         if projection.summary_batch is not None and self.schedule is not None:
             self.schedule(projection.summary_batch)

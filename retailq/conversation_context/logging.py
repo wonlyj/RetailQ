@@ -1,6 +1,7 @@
 """Capture the serialized outbound body at the HTTP boundary, before sending."""
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import replace
 from datetime import datetime,timezone
 import json
 import logging
@@ -53,7 +54,8 @@ def log_model_ctx(invocation,*,conversation_id,turn_id):
 
 
 @contextmanager
-def invocation_scope(invocation,*,conversation_id,turn_id,event):
+def invocation_scope(invocation,*,conversation_id,turn_id,event,user_id=None):
+    if user_id is not None:invocation=replace(invocation,metadata={**invocation.metadata,'user_id':user_id})
     token=_invocation.set((invocation,conversation_id,turn_id,event))
     try:yield
     finally:_invocation.reset(token)
@@ -80,7 +82,7 @@ async def capture_context_request(request):
 
 def log_control_result(response):
     context=_invocation.get()
-    _,cid,turn_id,_=context if context is not None else (None,None,None,None)
+    invocation,cid,turn_id,_=context if context is not None else (None,None,None,None)
     logger.info(json.dumps({'event':'model_control_result','conversation_id':cid,'turn_id':turn_id,
-        'content':response.content,'tool_calls':response.tool_calls,
+        'user_id':invocation.metadata.get('user_id') if invocation else None,'content':response.content,'tool_calls':response.tool_calls,
         'finish_reason':response.response_metadata.get('finish_reason'),'usage':response.usage_metadata},ensure_ascii=False))

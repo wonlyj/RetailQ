@@ -130,8 +130,19 @@ class WorkflowRuntime:
         if old.values.get('context_schema_version')!=7:
             messages=Overwrite(value=complete)
         else:
-            known={message.id for message in old.values.get('messages',[])}
-            messages=[message for message in complete if message.id not in known]
+            prior=old.values.get('messages',[])
+            known={message.id:message for message in prior}
+            expected_ids=[message.id for message in complete]
+            prior_ids=[message.id for message in prior]
+            if not set(prior_ids).issubset(expected_ids):
+                raise ServiceError('context_history_conflict',409,'检查点包含持久历史中不存在的原文，请核查；未删除消息。')
+            if expected_ids[:len(prior_ids)]!=prior_ids:
+                # Recovery of an actual SQL/checkpoint gap, never routine trimming.
+                complete=[known.get(message.id,message) for message in complete]
+                messages=Overwrite(value=complete)
+                logging.getLogger('retailq.context').info(json.dumps({'event':'context repair',
+                    'conversation_id':turn.ref.conversation_id,'user_id':turn.user_id,'prior_count':len(prior),'restored_count':len(complete)},ensure_ascii=False))
+            else:messages=[message for message in complete if message.id not in known]
         projection=await self.context.prepare(turn.ref.conversation_id,turn.user_id,
             state={'messages':complete},current_user_message_id=turn.ref.user_message_id)
         turn.prepared=type(turn.prepared)(input_tokens_estimate=self.context.estimator.messages([

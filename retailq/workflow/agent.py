@@ -114,7 +114,7 @@ class AgentSteps:
         invocation=self._compose(state,'agent_decision',instruction)
         try:agent,ledger,reservation,cap=self._reserve(state,invocation,'agent_decision')
         except BudgetExceeded:return self.limited(state)
-        with invocation_scope(invocation,conversation_id=state.get('conversation_id'),turn_id=state.get('turn_id'),event='model_ctx'):
+        with invocation_scope(invocation,conversation_id=state.get('conversation_id'),turn_id=state.get('turn_id'),event='model_ctx',user_id=state.get('user_id')):
             async with asyncio.timeout(max(0,self.deadline-time.monotonic())):
                 decision=await self.gateway.decide_agent(list(invocation.messages),self.tools,max_tokens=cap,allow_tools=not restricted and not exhausted)
         ledger.settle(reservation,decision.charge);agent['usage']=ledger.snapshot()
@@ -159,7 +159,7 @@ class AgentSteps:
         try:agent,ledger,reservation,cap=self._reserve(state,invocation,'agent_answer')
         except BudgetExceeded:return self.limited(state)
         text=[];finish=usage=None
-        with invocation_scope(invocation,conversation_id=state.get('conversation_id'),turn_id=state.get('turn_id'),event='model_ctx'):
+        with invocation_scope(invocation,conversation_id=state.get('conversation_id'),turn_id=state.get('turn_id'),event='model_ctx',user_id=state.get('user_id')):
             async with asyncio.timeout(max(0,self.deadline-time.monotonic())):
                 async with aclosing(self.gateway.stream_answer(list(invocation.messages),max_tokens=cap,tools=self.tools)) as stream:
                     async for chunk in stream:

@@ -151,7 +151,7 @@ class OpenAIModelGateway:
         try:
             async with asyncio.timeout(self.settings.model_timeout_seconds):
                 options={}
-                if (stage=='context_summary' and urlparse(self.settings.openai_base_url or '').hostname=='api.deepseek.com'
+                if (stage in ('context_summary','intent') and urlparse(self.settings.openai_base_url or '').hostname=='api.deepseek.com'
                         and (self.settings.openai_model or '').lower().startswith('deepseek')):
                     options['extra_body']={'thinking':{'type':'disabled'}}
                 response = await self.model.bind(response_format={'type':'json_object'}).ainvoke(messages,max_tokens=max_tokens,temperature=0,**options)

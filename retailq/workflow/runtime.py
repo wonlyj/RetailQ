@@ -6,6 +6,8 @@ from pathlib import Path
 import time
 
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+from langgraph.types import Overwrite
+from retailq.conversation_context.history import recover_messages
 from sqlalchemy import inspect
 from retailq.errors import ServiceError
 from retailq.workflow.agent import AgentSteps
@@ -85,7 +87,7 @@ class WorkflowRuntime:
     async def snapshot(self,cid):
         return await build_graph(None,None,None,None,self.saver).aget_state(self.config_for(cid))
 
-    async def rebase(self,turn,projection):
+    async def rebase(self,turn,history):
         # graph is request-local but its fixed topology/thread identity is stable.
         graph=turn.graph
         config=self.config_for(turn.ref.conversation_id)
@@ -98,9 +100,16 @@ class WorkflowRuntime:
             await graph.aupdate_state(config,{'status':'interrupted','actions':[]},as_node='log')
             if (await graph.aget_state(config)).next:
                 raise ServiceError('workflow_recovery_required',409,'旧轮次尚未安全结束，请核查。')
+        complete=list(recover_messages(history))
+        if old.values.get('context_schema_version')!=7:
+            messages=Overwrite(value=complete)
+        else:
+            known={message.id for message in old.values.get('messages',[])}
+            messages=[message for message in complete if message.id not in known]
         return {'turn_id':turn.ref.turn_id,'user_message_id':turn.ref.user_message_id,
             'conversation_id':turn.ref.conversation_id,'user_id':turn.user_id,'raw_question':turn.raw_question,
-            'resolved_question':turn.raw_question,'messages':turn.prepared.messages,'intent':'','route':'',
+            'resolved_question':turn.raw_question,'messages':messages,'model_messages':turn.prepared.messages,
+            'context_schema_version':7,'context_snapshot':{},'context_projection':{},'event_ids':[], 'intent':'','route':'',
             'evidence':{},'gate':None,'agent':{},'answer':'','finish_reason':None,'actions':[],
             'final_message_id':None,'trace':[],'status':'active','router_version':6,'confidence':0,
             'preprocess_calls':{},'query_plan':{},'queries':[],'policy_mode':None,'order_id':None,

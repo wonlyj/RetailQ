@@ -3,6 +3,7 @@ import asyncio
 import json
 import logging
 import time
+from langchain_core.messages import AIMessage
 
 from langgraph.config import get_stream_writer
 from langgraph.graph import StateGraph,START,END
@@ -67,7 +68,8 @@ def build_graph(agent,classifier,evidence,repository,checkpointer,*,query_steps=
             await write_sql(repository.mark_terminal,turn,'interrupted',state.get('finish_reason'))
             return {}
         final=await write_sql(repository.finalize,turn,state)
-        return {'final_message_id':final.message_id}
+        return {'final_message_id':final.message_id,
+                'messages':[AIMessage(content=state['answer'],id=f'message:{final.message_id}')]}
 
     def wrapped(name,fn):
         async def node(state):

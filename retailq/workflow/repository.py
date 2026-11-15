@@ -203,7 +203,8 @@ class WorkflowRepository:
             if call_id not in row.payload.get('tool_requests',{}):raise ServiceError('missing_tool_request',409,'缺少工具申请。')
             existing=ReceiptAudit.load_in_session(session,turn.conversation_id,call_id)
             if existing is not None and existing!=payload:raise ServiceError('workflow_tool_conflict',409,'工具回执身份冲突。')
-            row.payload={**row.payload,'tool_results':{**row.payload.get('tool_results',{}),call_id:payload}}
+            row.payload={**row.payload,'tool_results':{**row.payload.get('tool_results',{}),call_id:payload},
+                         'tool_result_contents':{**row.payload.get('tool_result_contents',{}),call_id:json.dumps(payload,ensure_ascii=False)}}
             return call_id
 
     def _create_actions(self,session,row,message_id,actions,state=None):

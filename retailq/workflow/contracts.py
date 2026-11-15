@@ -1,8 +1,9 @@
 from dataclasses import dataclass
 import json
-from typing import Literal, TypedDict
+from typing import Annotated, Literal, TypedDict
 
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, AnyMessage
+from langgraph.graph.message import add_messages
 from retailq.errors import ServiceError
 
 
@@ -49,7 +50,12 @@ class WorkflowState(TypedDict, total=False):
     user_id: str
     raw_question: str
     resolved_question: str
-    messages: list
+    messages: Annotated[list[AnyMessage], add_messages]
+    model_messages: list
+    context_schema_version: int
+    context_snapshot: dict
+    context_projection: dict
+    event_ids: list[str]
     intent: str
     confidence: float
     query_plan: dict

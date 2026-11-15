@@ -9,6 +9,8 @@ from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 from langchain_core.utils.function_calling import convert_to_openai_tool
 
 from retailq.context import estimate_tokens
+from retailq.conversation_context.history import execution_messages
+from langgraph.graph.message import add_messages
 from retailq.errors import ServiceError
 from retailq.services.chat import ChatEvent
 from retailq.workflow.budget import BudgetExceeded, BudgetLedger
@@ -50,7 +52,7 @@ class AgentSteps:
         agent = self._agent(state)
         if agent['model_calls'] >= self.settings.workflow_max_model_calls or time.monotonic() >= self.deadline:
             raise BudgetExceeded()
-        cost = estimate_tokens(state['messages']) + (self.schema_cost if tools else 0)
+        cost = estimate_tokens(execution_messages(state)) + (self.schema_cost if tools else 0)
         if cost > self.settings.input_budget: raise BudgetExceeded()
         ledger = BudgetLedger(self.settings.workflow_max_total_tokens,agent['usage'])
         cap = ledger.remaining_output(cost,self.settings.max_output_tokens)
@@ -61,7 +63,7 @@ class AgentSteps:
         return agent, ledger, reservation, cap
 
     def _fit_history(self,state,*,tools):
-        messages=list(state['messages'])
+        messages=list(execution_messages(state))
         question=state.get('resolved_question',state.get('raw_question'))
         current=next((i for i in range(len(messages)-1,-1,-1)
                       if messages[i].type=='human' and messages[i].content==question),None)
@@ -86,19 +88,19 @@ class AgentSteps:
         agent = self._agent(state)
         if agent['step'] >= self.settings.workflow_max_tool_steps:
             return self.limited(state)
-        decision_state={**state,'messages':[*state['messages'],SystemMessage(content=DECISION_STAGE)]}
+        decision_state={**state,'model_messages':[*execution_messages(state),SystemMessage(content=DECISION_STAGE)]}
         if state.get('route')=='business':
             required=(f'本轮实际已执行工具步数：{agent["step"]}。历史轮回执不算本轮查询。'
                 '当前用户明确提供订单号或商品号并查询业务数据时，必须先获取本轮真实工具回执；不能直接返回空actions跳过查询。'
                 '多单问题先调用一个只读工具，取得回执后继续查尚未查询的下一单，查齐再返回动作JSON。'
                 '若缺少工具所需ID，不能猜测，才返回动作JSON让下一阶段追问。只把成功回执当作已获取事实。')
-            decision_state['messages'][-1]=SystemMessage(content=DECISION_STAGE+required)
+            decision_state['model_messages'][-1]=SystemMessage(content=DECISION_STAGE+required)
         restricted=state.get('route') in ('core','other')
-        decision_state['messages']=self._fit_history(decision_state,tools=not restricted)
+        decision_state['model_messages']=self._fit_history(decision_state,tools=not restricted)
         try: agent, ledger, reservation, cap = self._reserve(decision_state, tools=not restricted, stage='agent_decision')
         except BudgetExceeded: return self.limited(state)
         async with asyncio.timeout(max(0,self.deadline-time.monotonic())):
-            decision = await self.gateway.decide_agent(decision_state['messages'],[] if restricted else self.tools,max_tokens=cap)
+            decision = await self.gateway.decide_agent(decision_state['model_messages'],[] if restricted else self.tools,max_tokens=cap)
         ledger.settle(reservation, decision.charge)
         agent['usage'] = ledger.snapshot()
         calls = decision.selection.tool_calls
@@ -142,7 +144,9 @@ class AgentSteps:
         self.emit(ChatEvent('tool_status',{**status,'status':'completed' if result.payload['ok'] else 'failed'}))
         agent['step'] += 1
         agent['pending_selection'] = None
-        return {'agent':agent,'messages':[*state['messages'],selection,message], 'status':'decide'}
+        selection=selection.model_copy(update={'id':f'turn:{self.turn.turn_id}:call:{call["id"]}' if self.turn else f'call:{call["id"]}'})
+        message=message.model_copy(update={'id':f'turn:{self.turn.turn_id}:result:{call["id"]}' if self.turn else f'result:{call["id"]}'})
+        return {'agent':agent,'messages':[selection,message], 'model_messages':[*execution_messages(state),selection,message], 'status':'decide'}
 
     async def answer(self, state):
         # The control JSON never becomes assistant prose or model history.
@@ -150,8 +154,8 @@ class AgentSteps:
         if state.get('route')=='core':instruction+='订单和政策已由流程确认，只判断本单条件；未知商品状态或缺材料应条件化说明或必要澄清。商品名称不能证明非定制、商品完好或不影响二次销售；未知字段保留条件，不可默认满足。只使用本轮引用条款明示的资格条件，未检索到的时限、运费或例外不可用常识补齐；条款未写包装、吊牌或配件要求时不得自行追加。不要追问订单号、退款原因，不把未知字段当事实，不承诺已退款。'
         if state.get('route')=='core':instruction+=f'当前服务本地日期为{date.today().isoformat()}。涉及时限时按该日期与订单记录说明；若用户口述的天数与记录不一致，明确指出并请用户核实，只给分别成立时的条件判断，不直接断定该单可退或不可退。'
         if state.get('route')=='other':instruction+='当前诉求不明确或超出购物客服范围，只作简短澄清或范围说明，不声称已查询业务。'
-        final_messages = self._fit_history({**state,'messages':[*state['messages'],SystemMessage(content=instruction)]},tools=False)
-        working = {**state,'messages':final_messages}
+        final_messages = self._fit_history({**state,'model_messages':[*execution_messages(state),SystemMessage(content=instruction)]},tools=False)
+        working = {**state,'model_messages':final_messages}
         try: agent, ledger, reservation, cap = self._reserve(working,tools=False,stage='agent_answer')
         except BudgetExceeded: return self.limited(state)
         text, finish, usage = [], None, None
@@ -173,8 +177,10 @@ class AgentSteps:
 
 
 async def run_bare_agent(state, steps):
-    state = {**state,'status':'decide'}
+    state = {**state,'model_messages':list(execution_messages(state)),'status':'decide'}
     while state['status'] in ('decide','tool','answer'):
         method = {'decide':steps.decide,'tool':steps.execute,'answer':steps.answer}[state['status']]
-        state = {**state, **await method(state)}
+        patch=await method(state)
+        if 'messages' in patch:patch['messages']=add_messages(state.get('messages',[]),patch['messages'])
+        state = {**state, **patch}
     return state

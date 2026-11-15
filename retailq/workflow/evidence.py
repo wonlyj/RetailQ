@@ -1,5 +1,6 @@
 """Mandatory retrieval and pre-generation score gate; no answer self-judge."""
 import asyncio
+from retailq.conversation_context.history import execution_messages
 from dataclasses import asdict
 import json
 from pathlib import Path
@@ -111,7 +112,7 @@ class EvidenceSteps:
                     'status':'fallback','finish_reason':'stop'}
         # The existing public/source schema permits at most ten citations.
         bounded=SimpleNamespace(**vars(result));bounded.candidates=result.candidates[:10]
-        messages=list(state['messages'])
+        messages=list(execution_messages(state))
         while True:
             available=self.settings.input_budget-estimate_tokens(messages)-self.schema_cost-stage_reserve()-256
             try:
@@ -129,7 +130,7 @@ class EvidenceSteps:
                              json.dumps({'question':state['raw_question'],'evidence':citations},ensure_ascii=False,separators=(',',':')))
         messages=[*messages,message]
         require_budget(estimate_tokens(messages)+self.schema_cost+stage_reserve(),self.settings.input_budget)
-        return {'gate':gate,'evidence':evidence,'messages':messages}
+        return {'gate':gate,'evidence':evidence,'model_messages':messages}
 
     async def drain(self):
         if self.pending: await asyncio.gather(*list(self.pending),return_exceptions=True)

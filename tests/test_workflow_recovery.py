@@ -127,6 +127,9 @@ def test_process_exit_does_not_replay_committed_effects(test_database,tmp_path,p
         users=session.scalar(select(func.count()).select_from(Message).where(Message.conversation_id==saved['cid'],Message.role=='user'))
         assert users==2
         if phase=='after-tool':
-            assert session.scalar(select(func.count()).select_from(Message).where(Message.conversation_id==saved['cid'],Message.role=='tool'))==1
+            from retailq.workflow.models import WorkflowTurn
+            assert session.scalar(select(func.count()).select_from(Message).where(Message.conversation_id==saved['cid'],Message.role=='tool'))==0
+            turns=session.scalars(select(WorkflowTurn).where(WorkflowTurn.conversation_id==saved['cid'])).all()
+            assert sum(len(t.payload.get('tool_results',{})) for t in turns)==1
         else:
             assert session.scalar(select(func.count()).select_from(LowConfidenceQuestion).where(LowConfidenceQuestion.conversation_id==saved['cid']))==1

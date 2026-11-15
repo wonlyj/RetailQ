@@ -94,7 +94,9 @@ class WorkflowChatService:
             turn=PreparedWorkflowTurn(ref,body.user_id,body.message,prepared,registry,lease,
                                       time.monotonic()+self.settings.workflow_turn_timeout_seconds)
             turn.graph=self.runtime.graph_for(turn)
-            turn.state=await self.runtime.rebase(turn,turns)
+            from retailq.conversation_context.history import HistoryLoader
+            full_history=await asyncio.to_thread(HistoryLoader(self.workflow_repository,self.repository).load,cid,body.user_id)
+            turn.state=await self.runtime.rebase(turn,full_history)
             return turn
         except BaseException as exc:
             try:

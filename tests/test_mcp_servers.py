@@ -2,14 +2,15 @@ import json
 import pytest
 from langchain_mcp_adapters.client import MultiServerMCPClient
 from tests.support.mcp_process import mcp_process
+from retailq.tools.mcp_transport import direct_mcp_http_client
 
 
 @pytest.mark.anyio
 async def test_two_real_streamable_http_servers_publish_and_execute_business_tools(tmp_path):
     with mcp_process('retailq.mcp_servers.logistics',tmp_path) as (logistics,pid1),mcp_process('retailq.mcp_servers.after_sales',tmp_path) as (after,pid2):
         assert pid1!=pid2
-        client=MultiServerMCPClient({'logistics':{'url':logistics,'transport':'streamable_http'},
-                                     'after_sales':{'url':after,'transport':'streamable_http'}},handle_tool_errors=False)
+        client=MultiServerMCPClient({'logistics':{'url':logistics,'transport':'streamable_http','httpx_client_factory':direct_mcp_http_client},
+                                     'after_sales':{'url':after,'transport':'streamable_http','httpx_client_factory':direct_mcp_http_client}},handle_tool_errors=False)
         tools={t.name:t for t in await client.get_tools()}
         assert set(tools)=={'query_logistics','query_warranty','query_return_progress'}
         reported_pids={}

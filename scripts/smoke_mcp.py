@@ -3,11 +3,12 @@ import argparse
 import asyncio
 import json
 from langchain_mcp_adapters.client import MultiServerMCPClient
+from retailq.tools.mcp_transport import direct_mcp_http_client
 
 
 async def smoke(logistics_url,after_sales_url):
-    client=MultiServerMCPClient({'logistics':{'url':logistics_url,'transport':'streamable_http'},
-        'after_sales':{'url':after_sales_url,'transport':'streamable_http'}},handle_tool_errors=False)
+    client=MultiServerMCPClient({'logistics':{'url':logistics_url,'transport':'streamable_http','httpx_client_factory':direct_mcp_http_client},
+        'after_sales':{'url':after_sales_url,'transport':'streamable_http','httpx_client_factory':direct_mcp_http_client}},handle_tool_errors=False)
     tools={tool.name:tool for tool in await client.get_tools()}
     results={}
     for name,key in [('query_logistics','order_id'),('query_warranty','product_id'),('query_return_progress','order_id')]:

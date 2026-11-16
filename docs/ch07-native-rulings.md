@@ -1,6 +1,6 @@
 # 第七章 Native 实施裁定
 
-来自执行期间逐步追加的技能账本；按原发生顺序保留决定、理由和错误代价。用户的具体批准见设计、计划和开发记录。此文件不代替验收结果。
+按执行账本原发生顺序保留决定、理由和错误代价；最后一项为用户明确裁定。验证成绩不因裁定改写。原始执行资料归档至artifacts/verification/ch07/native-execution。
 
 - Ruling: local main is the explicitly approved workspace — preserves user's RetailQ workflow — cost if wrong is lack of isolation; all changes committed per task, no remote push.
 - Ruling: latest user delegates browser acceptance and authorizes desktop Markdown — replace T10 self-operated browser check with documented user-run acceptance — no GUI PASS until feedback.
@@ -17,6 +17,7 @@
 - Final: Ruling: v7 non-tail SQL/checkpoint gaps require full ordered recovery — add_messages cannot insert an earlier missing audit before an already checkpointed final — cost if wrong: exceptional recovery overwrites list ordering, but preserves all prior IDs/content and refuses unknown checkpoint-only IDs; never used for trimming.
 - Ruling: use frozen valid expansion queries from the same model/prompt/cap for default policy candidate calibration, rerun all24 retrievals at actualdefault settings — retrieval ranking has no history-window parameter, avoids mistaking expansion protocol/network failures for relevance labels — cost if wrong: not an independent default expansion-quality estimate; original failures and full provenance retained.
 - Ruling: only official DeepSeek intent JSON control disables thinking — same captured default21 failure produced valid12token JSON; eight fixed classes8/8 live, resolver/answer modes unchanged — cost if wrong: intent distribution may differ, so both32round profiles re-evaluated before acceptance.
+- Final: Ruling: user explicitly accepts original scope and delivery with C23/C31 semantic failures — do not expand Chapter6 routing, do not change failing grades or review exit1 — cost: tool-scope and unconfirmed-action recap questions remain conservatively refused; GUI still awaits user feedback.
 
 ## 暂缓 Minor
 

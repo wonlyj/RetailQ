@@ -36,6 +36,10 @@ class Settings(BaseSettings):
     mysql_root_password: SecretStr = Field(default=SecretStr(""), repr=False)
     tool_timeout_seconds: float = Field(default=5, gt=0)
     tool_read_retries: int = Field(default=1, ge=0, le=1)
+    mcp_config_path: str = 'config/mcp-tools.json'
+    tool_permissions_path: str = 'config/tool-permissions.json'
+    mcp_discovery_timeout_seconds: float = Field(default=3,gt=0,le=30)
+    tool_audit_timeout_seconds: float = Field(default=1,gt=0,le=10)
     workflow_max_tool_steps: int = Field(default=3, gt=0, le=32, validation_alias=AliasChoices('MAX_AGENT_STEPS', 'WORKFLOW_MAX_TOOL_STEPS'))
     workflow_max_model_calls: int = Field(default=6, gt=0, le=64)
     workflow_turn_timeout_seconds: float = Field(default=120, gt=0, le=600)

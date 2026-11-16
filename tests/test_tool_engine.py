@@ -39,7 +39,7 @@ async def test_read_timeout_retries_and_only_one_terminal_audit():
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize('kind,expected_calls,code', [('empty',1,'not_found'),('permanent',1,'tool_execution_failed'),('type_error',1,'tool_execution_failed'),('network',2,None)])
+@pytest.mark.parametrize('kind,expected_calls,code', [('empty',1,'not_found'),('permanent',1,'tool_execution_failed'),('type_error',1,'tool_execution_failed'),('network',2,None),('grouped_network',2,None)])
 async def test_empty_and_permanent_failure_do_not_retry_but_network_does(kind,expected_calls,code):
     audit=AuditCollector();calls=[]
     @tool
@@ -49,6 +49,9 @@ async def test_empty_and_permanent_failure_do_not_retry_but_network_does(kind,ex
         if kind=='empty':return {'found':False,'items':[]}
         if kind=='permanent':raise ValueError('secret-password')
         if kind=='type_error':raise TypeError('secret-internal-bug')
+        if kind=='grouped_network' and len(calls)==1:
+            import httpx
+            raise ExceptionGroup('MCP network group',[httpx.ConnectError('secret-network')])
         if len(calls)==1:raise ConnectionError('secret-network')
         return {'status':'ok'}
     registry=build_registry(None,ToolContext(1,'alice'),Settings(_env_file=None),audit=audit)

@@ -51,7 +51,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(application: FastAPI):
         from retailq.conversation_context.logging import configure_context_logging
         configure_context_logging()
-        gateway=database=knowledge=scheduler=service=jobs=workflow_context=action_service=None
+        gateway=database=knowledge=scheduler=service=jobs=workflow_context=action_service=tool_system=None
         application.state.knowledge_failure=None
         application.state.workflow_failure=None
         application.state.workflow_repository=None
@@ -60,6 +60,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             gateway = OpenAIModelGateway(settings) if settings.is_ready else None
             application.state.gateway = gateway
             database = Database(settings) if settings.is_database_configured else None
+            from retailq.tools.mcp import ToolSystem
+            from retailq.tools.audit import ToolAuditWriter
+            tool_system=ToolSystem(settings,audit=ToolAuditWriter(database,timeout_seconds=settings.tool_audit_timeout_seconds) if database else None)
+            application.state.tool_system=tool_system
             application.state.conversation_queries=ConversationQueries(database) if database else None
             application.state.workflow_repository=WorkflowRepository(database) if database else None
             if database is not None and settings.is_knowledge_configured:
@@ -89,11 +93,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 application.state.workflow_repository=workflow_repository
                 workflow_context=WorkflowRuntime.open(settings,workflow_repository,repository,gateway,knowledge,
                     DynamicConfidencePolicy(settings) if knowledge else None,
-                    knowledge.coordinator if knowledge else Coordinator.for_settings(settings,bind_knowledge=False))
+                    knowledge.coordinator if knowledge else Coordinator.for_settings(settings,bind_knowledge=False),tool_system=tool_system)
                 try:
                     runtime=await workflow_context.__aenter__()
                     service=WorkflowChatService(runtime)
-                    action_service=TicketActionService(workflow_repository,repository,runtime.coordinator,settings)
+                    action_service=TicketActionService(workflow_repository,repository,runtime.coordinator,settings,tool_system=tool_system)
                     application.state.ticket_actions=action_service
                 except ServiceError as exc:
                     application.state.workflow_failure=exc
@@ -124,6 +128,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                                     if knowledge is not None:await asyncio.to_thread(knowledge.close)
                                 finally:
                                     try:
+                                        if tool_system is not None:await tool_system.aclose()
                                         if database is not None:database.close()
                                     finally:
                                         if gateway is not None:

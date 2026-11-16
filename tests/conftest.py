@@ -36,8 +36,19 @@ def clean_owned_standalone_collections():
         module.CREATED.difference_update(created)
 
 
+@pytest.fixture(scope='session')
+def business_mcp_config(tmp_path_factory):
+    import json
+    from tests.support.mcp_process import mcp_process
+    path=tmp_path_factory.mktemp('business-mcp')
+    with mcp_process('retailq.mcp_servers.logistics',path) as (logistics,_),mcp_process('retailq.mcp_servers.after_sales',path) as (after,_):
+        config=path/'connections.json'
+        config.write_text(json.dumps({'version':1,'servers':{'logistics':{'url':logistics},'after_sales':{'url':after}}}),encoding='utf-8')
+        yield str(config)
+
+
 @pytest.fixture(autouse=True)
-def clean_environment(monkeypatch):
+def clean_environment(monkeypatch,business_mcp_config):
     for key in (
         "OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_MODEL", "CONTEXT_WINDOW_TOKENS",
         "MAX_OUTPUT_TOKENS", "TOKEN_SAFETY_MARGIN", "STRUCTURED_OUTPUT_METHOD",
@@ -48,6 +59,7 @@ def clean_environment(monkeypatch):
         "MODEL_TIMEOUT_SECONDS",
         "MYSQL_HOST", "MYSQL_PORT", "MYSQL_DATABASE", "MYSQL_USER", "MYSQL_PASSWORD",
         "MYSQL_ROOT_PASSWORD", "TOOL_TIMEOUT_SECONDS", "TOOL_READ_RETRIES",
+        "MCP_CONFIG_PATH", "TOOL_PERMISSIONS_PATH", "MCP_DISCOVERY_TIMEOUT_SECONDS", "TOOL_AUDIT_TIMEOUT_SECONDS",
         "WORKFLOW_MAX_TOOL_STEPS", "WORKFLOW_MAX_MODEL_CALLS", "WORKFLOW_TURN_TIMEOUT_SECONDS",
         "WORKFLOW_MAX_TOTAL_TOKENS", "WORKFLOW_CHECKPOINT_PATH",
         "WORKFLOW_POLICY_SINGLE_CONFIDENCE_PATH", "WORKFLOW_POLICY_MULTI_CONFIDENCE_PATH",
@@ -62,3 +74,4 @@ def clean_environment(monkeypatch):
         "RERANK_REUSE_EMBEDDING_KEY",
     ):
         monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv('MCP_CONFIG_PATH',business_mcp_config)

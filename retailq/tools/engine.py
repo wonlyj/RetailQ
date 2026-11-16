@@ -18,6 +18,12 @@ from retailq.tools.validation import validate_arguments
 logger=logging.getLogger('retailq.tools')
 
 
+def transient_failure(exc):
+    if isinstance(exc,ExceptionGroup):
+        return bool(exc.exceptions) and all(transient_failure(child) for child in exc.exceptions)
+    return isinstance(exc,(ConnectionError,httpx.TransportError))
+
+
 class ToolEngine:
     def __init__(self,settings,repository=None,context=None,*,snapshot=None,audit=None):
         self.settings,self.repository,self.context=settings,repository,context or ToolContext(0,'')
@@ -106,7 +112,7 @@ class ToolEngine:
                     outcome=ToolOutcome(error_payload('invalid_arguments','工具参数未通过业务约束，请核实参数。'));return outcome
                 except asyncio.CancelledError:raise
                 except Exception as exc:
-                    transient=isinstance(exc,(ConnectionError,httpx.TransportError))
+                    transient=transient_failure(exc)
                     if not write and transient and attempt+1<attempts:
                         retries+=1;await asyncio.sleep(.05);continue
                     outcome=ToolOutcome(error_payload('tool_execution_failed','工具执行未成功，请稍后重试。'));return outcome

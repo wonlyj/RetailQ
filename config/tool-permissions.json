@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "tools": [
+    {"source":"mcp", "server":"logistics", "name":"query_logistics", "access":"read", "retry_safe":true,
+     "result_fields":["source","order_id","status","location","updated_at","events"]},
+    {"source":"mcp", "server":"after_sales", "name":"query_warranty", "access":"read", "retry_safe":true,
+     "result_fields":["source","product_id","in_warranty","status","warranty_until"]},
+    {"source":"mcp", "server":"after_sales", "name":"query_return_progress", "access":"read", "retry_safe":true,
+     "result_fields":["source","order_id","status","updated_at"]}
+  ]
+}

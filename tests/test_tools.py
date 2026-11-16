@@ -14,9 +14,9 @@ def registry_for(repo=None, *, timeout=0.05):
                           Settings(_env_file=None, tool_timeout_seconds=timeout))
 
 
-def test_exact_five_langchain_tools():
+def test_builtin_tools_exclude_mcp_logistics():
     registry = registry_for()
-    assert {t.name for t in registry.tools} == {'query_order', 'query_product', 'query_logistics', 'query_faq', 'create_ticket'}
+    assert {t.name for t in registry.tools} == {'query_order', 'query_product', 'query_faq', 'create_ticket'}
     for t in registry.tools:
         assert not {'user_id', 'conversation_id', 'tool_call_id'} & set(t.args)
     with pytest.raises(ValueError):
@@ -30,7 +30,7 @@ async def test_invalid_unknown_and_mock_results():
         result = await registry.execute({'name': 'query_order', 'args': args, 'id': 'call_1'})
         assert result.payload['error']['code'] == 'invalid_arguments'
     assert (await registry.execute({'name':'other','args':{},'id':'call_1'})).payload['error']['code'] == 'unknown_tool'
-    for name, key in [('query_order','order_id'),('query_product','product_id'),('query_logistics','order_id')]:
+    for name, key in [('query_order','order_id'),('query_product','product_id')]:
         outcome = await registry.execute({'name':name,'args':{key:'001001'},'id':'call_1'})
         assert outcome.payload['ok'] is True
         assert outcome.payload['data'][key] == '001001'

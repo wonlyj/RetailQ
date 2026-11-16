@@ -13,9 +13,10 @@ logger=logging.getLogger('retailq.workflow')
 
 
 class TicketActionService:
-    def __init__(self,repository,chat_repository,coordinator,settings):
+    def __init__(self,repository,chat_repository,coordinator,settings,*,tool_system=None):
         self.repository,self.chat_repository,self.coordinator,self.settings=repository,chat_repository,coordinator,settings
         self.background=set();self.closing=False
+        self.tool_system=tool_system
 
     async def _sql(self,method,*args):
         return await write_sql(method,*args)
@@ -56,7 +57,8 @@ class TicketActionService:
                 claim=await write_sql(self.repository.claim_action,cid,user_id,action_id,args['description'],args['ticket_type'],refund=refund)
             if not claim['is_new']:
                 return await self._sql(self.repository.reconcile_action,cid,user_id,action_id)
-            registry=build_registry(self.chat_repository,ToolContext(cid,user_id,claim['tool_call_id'],args['description']),self.settings)
+            registry=build_registry(self.chat_repository,ToolContext(cid,user_id,claim['tool_call_id'],args['description']),self.settings,
+                snapshot=self.tool_system.catalog.snapshot() if self.tool_system else None,audit=self.tool_system.audit if self.tool_system else None)
             from retailq.tools.permissions import button_grant
             from retailq.tools.catalog import schema_fingerprint
             call={'id':claim['tool_call_id'],'name':'create_ticket','args':args}

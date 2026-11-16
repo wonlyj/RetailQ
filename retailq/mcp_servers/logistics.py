@@ -8,7 +8,7 @@ from mcp.server.fastmcp import FastMCP
 from retailq.mcp_servers import server_arguments
 
 
-def create_server(*,host='127.0.0.1',port=8101):
+def create_server(*,host='127.0.0.1',port=8101,demo_extension=False):
     server=FastMCP('RetailQ Logistics',host=host,port=port,json_response=True,stateless_http=True)
 
     @server.tool()
@@ -22,12 +22,17 @@ def create_server(*,host='127.0.0.1',port=8101):
                        'location':loc,'description':f'演示轨迹：到达{loc}'} for i,loc in enumerate(locations)],
             'server':'logistics','server_pid':os.getpid()}
 
+    if demo_extension:
+        @server.tool()
+        def query_delivery_service_hours() -> dict[str,object]:
+            """查询物流客服营业时间。仅为新增工具动态发现演示，不是真实服务时间。"""
+            return {'source':'demo','hours':'09:00—18:00'}
     return server
 
 
 def main(argv=None):
-    args=server_arguments(8101,argv)
-    create_server(host=args.host,port=args.port).run(transport='streamable-http')
+    args=server_arguments(8101,argv,allow_extension=True)
+    create_server(host=args.host,port=args.port,demo_extension=args.demo_extension).run(transport='streamable-http')
 
 
 if __name__=='__main__':main()

@@ -45,10 +45,14 @@ def rag_tool_receipt(payload, bundle):
 
 class ChatService:
     """One process, one active turn per conversation; transactions stay short."""
-    def __init__(self, repository, gateway, settings, *, rag_gateway=None, rag_repository=None, confidence_policy=None, coordinator=None):
+    def __init__(self, repository, gateway, settings, *, rag_gateway=None, rag_repository=None, confidence_policy=None, coordinator=None, tool_system=None):
         self.repository, self.gateway, self.settings = repository, gateway, settings
         self.rag_gateway, self.rag_repository, self.confidence_policy = rag_gateway, rag_repository, confidence_policy
         self.coordinator = coordinator
+        if tool_system is None:
+            from retailq.tools.mcp import ToolSystem
+            tool_system=ToolSystem(settings)
+        self.tool_system=tool_system
         self.busy: set[int] = set()
         self.background: set[asyncio.Task] = set()
 
@@ -74,7 +78,9 @@ class ChatService:
                          for i in range(0,len(body.history),2)]
             else:
                 turns = history_turns(records)
-            registry = build_registry(self.repository,ToolContext(cid or 0,body.user_id,raw_question=body.message),self.settings)
+            context=ToolContext(cid or 0,body.user_id,raw_question=body.message)
+            registry = build_registry(self.repository,context,self.settings,
+                snapshot=await self.tool_system.discover(context),audit=self.tool_system.audit)
             schemas = [convert_to_openai_tool(t) for t in registry.tools]
             prepared = prepare_tool_chat(body.message,turns,schemas,self.settings)
             cid = await self._write(self.repository.start_turn,body.user_id,cid,body.history,body.message)
@@ -107,7 +113,8 @@ class ChatService:
                 if len(selection.tool_calls) != 1:
                     raise ServiceError('multiple_tool_calls',502,'本章每轮仅支持一个工具，本轮未执行工具。')
                 call = selection.tool_calls[0]
-                turn.registry = build_registry(self.repository,ToolContext(turn.conversation_id,turn.user_id,call['id'],turn.raw_question),self.settings)
+                turn.registry.context.conversation_id=turn.conversation_id
+                turn.registry.context.tool_call_id=call['id']
                 status = {'tool_call_id':call['id'],'name':call['name']}
                 yield ChatEvent('tool_status',{**status,'status':'running'})
                 outcome = await turn.registry.execute(call)

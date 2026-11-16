@@ -149,11 +149,11 @@ assert write_timeout_audit.retry_count == 0 and write_calls == 1
 
 **Interfaces:** 产生ToolSystem；Settings新增 `mcp_config_path='config/mcp-tools.json'`、`tool_permissions_path='config/tool-permissions.json'`、`mcp_discovery_timeout_seconds=3.0`、`tool_audit_timeout_seconds=1.0`（均正数有上限）；mcp配置为`version:1, servers:{logistics:{url:...},after_sales:{url:...}}`，服务端连接transport由本地固定streamable_http。app.state.tool_system共享一个实例；WorkflowRuntime/WorkflowChatService/TicketActionService注入同一实例；兼容旧显式测试依赖注入，不用模块全局单例跨app。
 
-- [ ] **Step 1 — 查adapters/FastAPI生命周期后写红例。** 同一Client `get_tools(server_name=...)`逐服发现并带超时；adapter的dict args_schema保留。真实两服夹具记录：授权新工具前handler_calls=0且审计拒绝，原子替换本地配置后next_round可用；Server重启后删除/新增/Schema更新生效；一服超时仍有另一服工具。构造create_ticket同名远端工具，断言不能覆盖本地；builtin目录不含query_logistics；并发两会话上下文隔离。
-- [ ] **Step 2 — 跑红例。** `python -m pytest tests/test_mcp_discovery.py tests/test_tool_system.py -q`；固定目录/无ToolSystem FAIL。
-- [ ] **Step 3 — 接入生命周期与生产清单。** lifespan扫包、创建audit/Client、关机drain；每轮discover一次，无长期MCP工具缓存；权限加载失败对MCP全部deny，builtin受信策略不受远端影响。保留discovered但未授权的定义供手工执行拒绝审计，Agent只看本地许可可执行清单；冲突隔离且诊断，不静默改名。物流在此任务从所有生产内置列表下线，依赖它的旧测试迁到真实MCP或显式fake MCP fixture，不留兼容回退实现。
-- [ ] **Step 4 — 跑绿与旧入口检查。** 上述命令加 `tests/test_tools.py tests/test_workflow_actions.py tests/test_tool_chat.py tests/test_workflow_chat.py`。确认Legacy ChatService不得重建不同snapshot，直接写仍被引擎拒绝，旧按钮确认走grant核验；`rg`核查每个活调用入口均委托engine。
-- [ ] **Step 5 — 记笔记并提交。** `feat: discover MCP tools each turn with local hot permissions`。
+- [x] **Step 1 — 查adapters/FastAPI生命周期后写红例。** 同一Client `get_tools(server_name=...)`逐服发现并带超时；adapter的dict args_schema保留。真实两服夹具记录：授权新工具前handler_calls=0且审计拒绝，原子替换本地配置后next_round可用；Server重启后删除/新增/Schema更新生效；一服超时仍有另一服工具。构造create_ticket同名远端工具，断言不能覆盖本地；builtin目录不含query_logistics；并发两会话上下文隔离。
+- [x] **Step 2 — 跑红例。** `python -m pytest tests/test_mcp_discovery.py tests/test_tool_system.py -q`；固定目录/无ToolSystem FAIL。
+- [x] **Step 3 — 接入生命周期与生产清单。** lifespan扫包、创建audit/Client、关机drain；每轮discover一次，无长期MCP工具缓存；权限加载失败对MCP全部deny，builtin受信策略不受远端影响。保留discovered但未授权的定义供手工执行拒绝审计，Agent只看本地许可可执行清单；冲突隔离且诊断，不静默改名。物流在此任务从所有生产内置列表下线，依赖它的旧测试迁到真实MCP或显式fake MCP fixture，不留兼容回退实现。
+- [x] **Step 4 — 跑绿与旧入口检查。** 上述命令加 `tests/test_tools.py tests/test_workflow_actions.py tests/test_tool_chat.py tests/test_workflow_chat.py`。确认Legacy ChatService不得重建不同snapshot，直接写仍被引擎拒绝，旧按钮确认走grant核验；`rg`核查每个活调用入口均委托engine。
+- [x] **Step 5 — 记笔记并提交。** `feat: discover MCP tools each turn with local hot permissions`。
 
 ### Task 6: 主力Agent动态能力、通用分流与请求级预算
 

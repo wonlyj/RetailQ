@@ -33,10 +33,14 @@ from retailq.workflow.demo_orders import DemoOrderProvider
 class WorkflowRuntime:
     @classmethod
     @asynccontextmanager
-    async def open(cls,settings,repository,chat_repository,gateway,knowledge,policy,coordinator):
+    async def open(cls,settings,repository,chat_repository,gateway,knowledge,policy,coordinator,*,tool_system=None):
         instance=cls()
         instance.settings,instance.repository,instance.chat_repository=settings,repository,chat_repository
         instance.gateway,instance.policy,instance.coordinator=gateway,policy,coordinator
+        if tool_system is None:
+            from retailq.tools.mcp import ToolSystem
+            tool_system=ToolSystem(settings)
+        instance.tool_system=tool_system
         path=Path(settings.workflow_checkpoint_path)
         if not path.is_absolute():path=Path(__file__).resolve().parents[2]/path
         path=path.resolve()

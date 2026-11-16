@@ -73,7 +73,9 @@ class WorkflowChatService:
                 if await self.pending_turns.read(cid,body.user_id):
                     raise ServiceError('pending_order_selection',409,'请先选择订单或取消当前订单选择，再发送新消息。')
                 await self._write(self.workflow_repository.interrupt_active,cid,body.user_id)
-            registry=build_registry(self.repository,ToolContext(cid or 0,body.user_id,raw_question=body.message),self.settings)
+            context=ToolContext(cid or 0,body.user_id,raw_question=body.message)
+            snapshot=await self.runtime.tool_system.discover(context)
+            registry=build_registry(self.repository,context,self.settings,snapshot=snapshot,audit=self.runtime.tool_system.audit)
             prepared=SimpleNamespace(input_tokens_estimate=0,dropped_history_messages=0)
             def start_turn():
                 nonlocal ref
@@ -86,6 +88,8 @@ class WorkflowChatService:
                 if lease is None:raise ServiceError('conversation_busy',409,'该会话正在处理。')
             self.busy.add(cid)
             registry.context.conversation_id=cid
+            registry.context.turn_id=ref.turn_id
+            registry.context.user_message_id=ref.user_message_id
             turn=PreparedWorkflowTurn(ref,body.user_id,body.message,prepared,registry,lease,
                                       time.monotonic()+self.settings.workflow_turn_timeout_seconds)
             turn.graph=self.runtime.graph_for(turn)
@@ -148,7 +152,9 @@ class WorkflowChatService:
                 if remaining<=0 and not body.cancel:raise ServiceError('workflow_timeout',409,'本轮执行时间已耗尽，请取消后重试。')
                 if body.cancel:remaining=max(remaining,5)  # Cleanup only; graph cannot enter model/business nodes.
             claim=await self._write(self.workflow_repository.claim_resume,ref,body.user_id,body.interrupt_id,body.request_key,body.selection())
-            registry=build_registry(self.repository,ToolContext(cid,body.user_id,raw_question=row['raw_question']),self.settings)
+            context=ToolContext(cid,body.user_id,raw_question=row['raw_question'],turn_id=turn_id,user_message_id=ref.user_message_id)
+            registry=build_registry(self.repository,context,self.settings,
+                snapshot=await self.runtime.tool_system.discover(context),audit=self.runtime.tool_system.audit)
             turn=PreparedWorkflowTurn(ref,body.user_id,row['raw_question'],SimpleNamespace(input_tokens_estimate=0,dropped_history_messages=0),
                 registry,lease,time.monotonic()+remaining)
             if claim['completed']:

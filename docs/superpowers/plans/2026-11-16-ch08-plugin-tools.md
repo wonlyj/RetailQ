@@ -204,10 +204,10 @@ assert no_request_evidence is None  # “别帮我建工单”/引用/只有历�
 
 **Interfaces:** `validateTicketPreview(value) -> object`；`renderTicketPreview(container, preview, context)`，context为isBusy/confirm/cancel/check；复用T8的pending/resume/SSE，不新增第二条创建工单API。
 
-- [ ] **Step 1 — 直接实现卡片。** 显示类型/问题描述，“确认提交”“取消”两按钮；提交时禁用，用户文本用textContent。原订单卡和旧动作按钮按原行为渲染，缓存pending按kind隔离。
-- [ ] **Step 2 — 接通恢复与核查。** ticket_preview/paused事件保存当前会话、turn和interrupt；请求体只confirm/cancel，不提交描述；断线保留request_key/原选择，先查turn状态，刷新从pending恢复，切换会话不串卡，加载中不可点。
-- [ ] **Step 3 — 直接页面验证。** 由助手可用浏览器或用户指南逐项演示缺信息追问→预览→确认带号、取消、双击、刷新/切会话、提交后断线核查，以及旧订单/投诉按钮。记录实际观察/待验，不编造GUI通过；可对JS做语法检查但不套前端TDD/code review。需用户手动操作时提供仓库指南，不默认写出权限范围外的桌面。
-- [ ] **Step 4 — 当场记录并提交。** `feat: show chat ticket preview and confirmation controls`；本任务跳过测试先行属于用户明确例外，不能扩展到后端。
+- [x] **Step 1 — 直接实现卡片。** 显示类型/问题描述，“确认提交”“取消”两按钮；提交时禁用，用户文本用textContent。原订单卡和旧动作按钮按原行为渲染，缓存pending按kind隔离。
+- [x] **Step 2 — 接通恢复与核查。** ticket_preview/paused事件保存当前会话、turn和interrupt；请求体只confirm/cancel，不提交描述；断线保留request_key/原选择，先查turn状态，刷新从pending恢复，切换会话不串卡，加载中不可点。
+- [x] **Step 3 — 直接页面验证（实现交付，GUI待用户反馈）。** 由助手可用浏览器或用户指南逐项演示缺信息追问→预览→确认带号、取消、双击、刷新/切会话、提交后断线核查，以及旧订单/投诉按钮。记录实际观察/待验，不编造GUI通过；可对JS做语法检查但不套前端TDD/code review。需用户手动操作时提供仓库指南，不默认写出权限范围外的桌面。
+- [x] **Step 4 — 当场记录并提交。** `feat: show chat ticket preview and confirmation controls`；本任务跳过测试先行属于用户明确例外，不能扩展到后端。
 
 ### Task 10: 六项验收证明、一次后端review与finish交付
 

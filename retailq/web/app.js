@@ -1,5 +1,6 @@
 import { renderActions, validateActions, restoredActions, WorkflowFrames } from './actions.js';
 import { renderOrderSelector, validateSelector } from './order-selector.js';
+import { renderTicketPreview, validateTicketPreview } from './ticket-preview.js';
 import { fetchConversations, fetchConversationMessages, mergeConversationList, restoreConversationMessages } from './conversations.js';
   "use strict";
   const $ = (id) => document.getElementById(id);
@@ -348,7 +349,7 @@ import { fetchConversations, fetchConversationMessages, mergeConversationList, r
       label.textContent = (message.toolTrace || []).some((t) => t.status === 'running') ? '正在查询，请稍候' : "正在整理回复";
       typing.append(label);
       body.replaceChildren(typing);
-    } else body.textContent = message.status === 'waiting_order' ? '请选择一笔订单，选定后将继续本次咨询。' : message.role === "assistant" ? "本次未收到完整回复。" : "";
+    } else body.textContent = message.status === 'waiting_ticket' ? '请核对下方工单预览，确认后再提交。' : message.status === 'waiting_order' ? '请选择一笔订单，选定后将继续本次咨询。' : message.role === "assistant" ? "本次未收到完整回复。" : "";
     tools.replaceChildren();
     if (elements.actions) renderActions(elements.actions, message, {
       userId, isBusy: () => historyControlsBlocked(elements.session),
@@ -373,9 +374,15 @@ import { fetchConversations, fetchConversationMessages, mergeConversationList, r
           status: 'complete', simulated: true, createdAt: new Date().toISOString(), toolTrace: [] });
       },
     });
-    if (elements.actions && message.orderSelector) renderOrderSelector(elements.actions, message.orderSelector, {
+    if (elements.actions && message.orderSelector?.kind !== 'ticket_preview' && message.orderSelector) renderOrderSelector(elements.actions, message.orderSelector, {
       isBusy: () => historyControlsBlocked(elements.session),
       select: orderId => void resumeOrder(elements.session, message, {order_id: orderId}),
+      cancel: () => void resumeOrder(elements.session, message, {cancel: true}),
+      check: () => void refreshPending(elements.session, true),
+    });
+    if (elements.actions && message.orderSelector?.kind === 'ticket_preview') renderTicketPreview(elements.actions, message.orderSelector, {
+      isBusy: () => historyControlsBlocked(elements.session),
+      confirm: () => void resumeOrder(elements.session, message, {confirm: true}),
       cancel: () => void resumeOrder(elements.session, message, {cancel: true}),
       check: () => void refreshPending(elements.session, true),
     });
@@ -446,7 +453,7 @@ import { fetchConversations, fetchConversationMessages, mergeConversationList, r
     const session = current();
     const unavailable = session?.historyLoading || session?.historyChecking || ((session?.conversationId || session?.serverConversationId) && !session?.historyLoaded) || (session?.serverConversationId && !session?.conversationId);
     $("sendButton").disabled = !busy && (!$("messageInput").value.trim() || Boolean(session?.pendingOrder) || Boolean(unavailable));
-    $("messageInput").placeholder = current()?.pendingOrder ? '请先选择订单，或取消后继续咨询' : '描述您的购物问题';
+    $("messageInput").placeholder = current()?.pendingOrder?.kind === 'ticket_preview' ? '请先确认或取消工单预览' : current()?.pendingOrder ? '请先选择订单，或取消后继续咨询' : '描述您的购物问题';
     $("sendButton").classList.toggle("stopping", busy);
     $("sendButton").type = busy ? "button" : "submit";
     $("sendLabel").textContent = busy ? "停止回复" : "发送";
@@ -487,7 +494,7 @@ import { fetchConversations, fetchConversationMessages, mergeConversationList, r
     if (text.length > 8000) { notify("单条消息请控制在8000字以内。"); return; }
     const session = current();
     if (session.historyLoading || session.historyChecking || ((session.conversationId || session.serverConversationId) && !session.historyLoaded) || (session.serverConversationId && !session.conversationId)) return;
-    if (!resume && session.pendingOrder) { notify('请先选择订单或取消本次选择。'); return; }
+    if (!resume && session.pendingOrder) { notify('请先处理当前确认卡片或取消。'); return; }
     const history = historyFor(session);
     const turnId = uid();
     const createdAt = new Date().toISOString();
@@ -566,6 +573,11 @@ import { fetchConversations, fetchConversationMessages, mergeConversationList, r
             if (assistant.orderSelector) throw new Error('重复的订单选择信息。');
             if (selector.conversation_id !== session.conversationId || selector.turn_id !== assistant.workflowTurnId) throw new Error('订单选择所属会话不匹配。');
             session.pendingOrder = selector; session.pendingVerified = true; assistant.orderSelector = selector; assistant.conversationId = session.conversationId; persist();
+          } else if (event === 'ticket_preview') {
+            const preview = validateTicketPreview(payload);
+            if (assistant.orderSelector) throw new Error('重复的确认卡片。');
+            if (preview.conversation_id !== session.conversationId || preview.turn_id !== assistant.workflowTurnId) throw new Error('工单预览所属会话不匹配。');
+            session.pendingOrder = preview; session.pendingVerified = true; assistant.orderSelector = preview; assistant.conversationId = session.conversationId; persist();
           } else if (event === 'paused') {
             if (!assistant.orderSelector || payload.conversation_id !== session.conversationId || payload.turn_id !== assistant.workflowTurnId || payload.interrupt_id !== assistant.orderSelector.interrupt_id) throw new Error('暂停信息不完整。');
             terminal = 'paused';
@@ -614,7 +626,7 @@ import { fetchConversations, fetchConversationMessages, mergeConversationList, r
         }
         if (done) break;
       }
-      if (terminal === 'paused') { assistant.status = 'waiting_order'; assistant.detail = ''; }
+      if (terminal === 'paused') { assistant.status = assistant.orderSelector?.kind === 'ticket_preview' ? 'waiting_ticket' : 'waiting_order'; assistant.detail = ''; }
       else if (terminal === 'cancelled') {
         assistant.status = 'cancelled'; assistant.text = '已取消本次订单选择，您可以继续咨询。';
         assistant.orderSelector = null; session.pendingOrder = null;
@@ -666,7 +678,7 @@ import { fetchConversations, fetchConversationMessages, mergeConversationList, r
         if (!response.ok) throw new Error('暂时无法核查，请稍后重试。');
         const status = await response.json();
         const message = session.messages.find(m => m.workflowTurnId === saved.turn_id && m.role === 'assistant');
-        if (['completed', 'limited', 'cancelled'].includes(status.status) || status.status === 'waiting_order') {
+        if (['completed', 'limited', 'cancelled', 'waiting_order', 'waiting_ticket'].includes(status.status)) {
           if (message) { session.pendingVerified = true; saved.uncertain = false; await resumeOrder(session, message, saved.selection); return true; }
         }
         if (status.status === 'active') { notify('该请求仍在处理中，请稍后核查。'); return; }
@@ -680,7 +692,7 @@ import { fetchConversations, fetchConversationMessages, mergeConversationList, r
       const payload = await response.json();
       if (!response.ok) throw new Error(payload?.error?.message || '暂时无法核查订单选择。');
       if (payload.pending) {
-        const selector = validateSelector(payload.pending);
+        const selector = payload.pending.kind === 'ticket_preview' ? validateTicketPreview(payload.pending) : validateSelector(payload.pending);
         if (selector.conversation_id !== session.conversationId) throw new Error('订单选择所属会话不匹配。');
         const prior = session.pendingOrder;
         if (prior?.interrupt_id === selector.interrupt_id) Object.assign(selector, {request_key: prior.request_key, selection: prior.selection,
@@ -688,7 +700,7 @@ import { fetchConversations, fetchConversationMessages, mergeConversationList, r
         session.pendingOrder = selector;
         let message = session.messages.find(m => m.workflowTurnId === selector.turn_id && m.role === 'assistant');
         if (!message) { message = {id: uid(), turnId: uid(), workflowTurnId: selector.turn_id, role: 'assistant', text: '', createdAt: new Date().toISOString(), toolTrace: []}; session.messages.push(message); }
-        Object.assign(message, {status: 'waiting_order', orderSelector: selector, conversationId: session.conversationId});
+        Object.assign(message, {status: selector.kind === 'ticket_preview' ? 'waiting_ticket' : 'waiting_order', orderSelector: selector, conversationId: session.conversationId});
       } else if (session.pendingOrder && !session.pendingOrder.selection) {
         const message = session.messages.find(m => m.workflowTurnId === session.pendingOrder.turn_id && m.role === 'assistant');
         if (message) message.orderSelector = null;

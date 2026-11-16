@@ -1,0 +1,23 @@
+# 第七章 Native 实施裁定
+
+来自执行期间逐步追加的技能账本；按原发生顺序保留决定、理由和错误代价。用户的具体批准见设计、计划和开发记录。此文件不代替验收结果。
+
+- Ruling: local main is the explicitly approved workspace — preserves user's RetailQ workflow — cost if wrong is lack of isolation; all changes committed per task, no remote push.
+- Ruling: latest user delegates browser acceptance and authorizes desktop Markdown — replace T10 self-operated browser check with documented user-run acceptance — no GUI PASS until feedback.
+- Task 1: Ruling: full baseline sandbox run invalid (shared basetemp plus child-process/ACL errors); independent elevated first-fail confirms pre-existing test_chat_api expected trailing System absent in original code — carry its actual wire assertion to T6, keep unrelated failures recorded, do not block approved Native work on stale expectation — cost if wrong: another baseline defect may remain until full final regression.
+- Task 1: Ruling: T1 calibrates synthetic textual/serialized JSON payloads; actual tool-protocol prefix/metadata is checked and calibrated at T6 — avoids prematurely modifying gateway — cost if wrong: wire-specific undercount must be caught before integration.
+- Task 3: Ruling: new ticket creation requires a claimed workflow action, while legacy persisted receipt/request rows remain readable — prevents old direct tool path from reintroducing message receipts — cost if wrong: legacy code invoking create_ticket without user confirmation now receives workflow_action_required; shipped API already uses confirmed action flow.
+- Task 5: Ruling: terminal failed/interrupted/cancelled requests without final answer use their own persistent user ID as completed coverage end, preserving unresolved request text — avoids permanently blocking all later boundaries without inventing an answer — cost if wrong: summarizes an ended unresolved request rather than treating it as eternally active; live/waiting turns remain excluded.
+- Task 5: Ruling: activate ContextManager with unified composition at T6, not before summary data can be correctly injected — preserves safe transitional model calls — cost if wrong: this intermediate commit exposes only tested projection core; final acceptance must verify actual wire integration.
+- Ruling: layer2 keeps tool receipts<=240 Unicode characters verbatim; only larger receipts become single-line paired markers — matches user's “大块工具结果” and preserves useful small facts — cost if wrong: small receipts can trigger summaries earlier; threshold is a deterministic projection policy, no original mutation.
+- Ruling: outbound context is logged from httpx request hook using contextvars, after LangChain serialization, not a candidate builder — matches actual wire including strict tools/DeepSeek empty metadata — cost if wrong: custom non-httpx gateways do not create wire logs; production gateway is httpx and test fakes are explicitly simulated.
+- Final: Ruling: preserve Chapter6 single-score gate redesign exclusion — explicitly accepted scheme, calibration recorded honestly — cost if wrong: existing false rejection/admission limits remain.
+- Final: Ruling: GUI review delegated to user — explicit latest scope — cost if wrong: visual/click experience remains unverified until user feedback.
+- Final: Ruling: reviewer could not judge unfinished dual-profile/full-suite results — author keeps validation pending until actual results — cost if wrong: no completion claim is allowed without those receipts.
+- Final: Ruling: v7 non-tail SQL/checkpoint gaps require full ordered recovery — add_messages cannot insert an earlier missing audit before an already checkpointed final — cost if wrong: exceptional recovery overwrites list ordering, but preserves all prior IDs/content and refuses unknown checkpoint-only IDs; never used for trimming.
+- Ruling: use frozen valid expansion queries from the same model/prompt/cap for default policy candidate calibration, rerun all24 retrievals at actualdefault settings — retrieval ranking has no history-window parameter, avoids mistaking expansion protocol/network failures for relevance labels — cost if wrong: not an independent default expansion-quality estimate; original failures and full provenance retained.
+- Ruling: only official DeepSeek intent JSON control disables thinking — same captured default21 failure produced valid12token JSON; eight fixed classes8/8 live, resolver/answer modes unchanged — cost if wrong: intent distribution may differ, so both32round profiles re-evaluated before acceptance.
+
+## 暂缓 Minor
+
+- Final: minor (deferred): explicit resume/replay context event with interrupt/snapshot association; existing post-resume model contexts and checkpoint remain auditable.

@@ -1,6 +1,6 @@
 # 第七章验证记录
 
-状态（2026-11-16）：T1–T9已提交；一次独立全章review和8项Important的作者TDD修复已完成，T10最终真实双配置验收进行中。实际网页验收由用户执行，尚未确认。
+状态（2026-11-16）：后端与前端实现、一次独立全章review及8项Important的作者TDD修复已完成，自动验证结果已收齐。两配置各32轮结构通过、语义各30/32；C23/C31仍为FAIL，验收范围裁定待用户回复，T10与finish尚未关闭，不能标为全章验收通过。实际网页验收由用户执行，尚未确认。
 
 固定数据：`evals/ch07_summary_cases.jsonl` 24条事实摘要样例；`evals/ch07_conversation_cases.jsonl` 32轮同一长会话，default/demo必须使用同一SHA。均为开发用合成数据。
 
@@ -25,3 +25,25 @@ demo-b上游调用失败、demo-c因旧RAG策略绑定8192预算而安全拒绝�
 独立review报告：`docs/superpowers/reviews/2026-11-15-ch07-code-review.md`，固定范围5f81cf3..305b1bc；0 Critical、8 Important均红→绿修复；1 Minor暂缓（独立resume/replay事件关联），已有恢复后模型上下文与checkpoint可核查。没有第二次独立review。
 
 运行、结构证明、语义复核命令见人工指南。最终真实长会话结果完成后追加；前缀稳定只说明结构稳定，不代表供应商缓存命中。24条摘要和32轮长会话均为本地合成评估，不代表线上泛化或真实业务系统验收。
+
+## 2026-11-16 阶段证据
+
+- c218542完整树再跑：`artifacts/verification/ch07/final-tree-full.xml`，915 passed、4 skipped，749.55秒；`pip check`通过。
+- `T10/final-demo-e/report.json`：32轮全部done、独立proof通过；初始5650/3954/1695，64条history_ctx、50条model_ctx，降级16次、两段追加且旧段不变，C32恢复1001物流。4次summary_output_invalid已记录且未错误推进锚点，后续轮重新触发后成功；非阻塞机制另有T7门闩证明。
+- 作者逐条语义标注30/32通过；C23未回答工具范围、C31未回答处理状态回顾，都被既有RAG保守拒答。`review`退出1，保留FAIL。已向用户提交验收范围裁定，未自行免除失败项。
+- `T10/final-default-d/report.json`第7轮严格拦截[n1]占位引用。失败实际wire仅替换数字引用Prompt，两次真实重放均输出合法[1]/[3]且保持未知条件与无执行；`citation-prompt-eval.json`及`citation-prompt-review.json`保留原文和作者核查。生产Prompt修订e2de14e，相关30项回归通过，实际启动静态与最坏阶段合计2397≤2500，初始预算保持5650。引用校验没有放宽。
+- e2de14e最终完整回归保存为`numeric-final-full.xml`，当前仍运行；重新启动的两配置用新目录验收。final-demo-f/g的即时上游错误保留，独立同输入两次HTTP200探测正常，尚未确认原始故障原因。诊断入口只记录异常类型和状态，不改业务行为；若用于最终运行，会另附入口SHA。
+
+最新数字引用Prompt的演示报告为`T10/final-demo-h/report.json`（e2de14e）：32轮done，独立proof通过，作者语义30/32通过，仍保留C23/C31为FAIL，整体review退出1。64条history_ctx、50条model_ctx、15次降级、2段追加，3次摘要输出校验失败已留痕并在后续轮重触发，最终C32找回1001及其物流未核实事项。实际主力输入估算峰值9068，未超18000窗口；这不是供应商真实token峰值。报告附脱密诊断入口路径与SHA，仅记录异常类型/状态，不改调用结果。
+
+## 最终自动验证结果（2026-11-16）
+
+| 项目 | 证据（均在artifacts/verification/ch07下） | 真实结果 |
+| --- | --- | --- |
+| 最终代码e2de14e完整回归 | numeric-final-full.xml | 915 passed、4 skipped，743.35秒；未启用3309故障库的4项明确跳过。 |
+| 演示18000窗口 | T10/final-demo-h/report.json | 32轮done；proof退出0；初始5650/3954/1695，15次降级、2段摘要、最早1001回忆正确。语义30/32，review退出1。 |
+| 默认131072窗口 | T10/final-default-e/report.json | 相同冻结32轮done；proof退出0；零降级、零摘要，完整原文回载。最早1001回忆正确。语义30/32，review退出1。 |
+| 真实摘要样例 | T7/summary-a/report.json | 24/24作者核查通过；不代替线上泛化。 |
+| 依赖/字节核对 | 本轮pip check、文件SHA与git diff --check | 无依赖冲突；桌面指南与仓库副本SHA相同，原桌面DDL SHA未变。 |
+
+未过项保持原冻结题意和失败标注：C23询问工具范围、C31回顾未确认动作状态，都被既有RAG分流保守拒答，没有正面完成问题。结构正确不能代替语义完成，报告不因“本章不改第六章闸”而自动改PASS。等待用户裁定保持本章范围并接受列明限制，或扩展分流修复后重跑。GUI未验、独立resume/replay日志Minor暂缓；Native任务账本保留，尚不执行finish清理。

@@ -45,8 +45,11 @@ def reset_isolated_database(settings):
     migrate_router(database,Path('db/init/06-ticket-type.sql'))
     from scripts.migrate_context import migrate_context
     migrate_context(database,Path('db/init/07-context.sql'))
+    from scripts.migrate_tools import migrate_tools
+    migrate_tools(database,Path('db/init/08-tool-audit.sql'))
     with database.sessions.begin() as session:
         inspector = inspect(session.connection())
+        session.execute(text('DELETE FROM tool_audit_logs'))
         session.execute(text('DELETE FROM conversation_summaries'))
         for name in ('workflow_actions','workflow_turns'):
             session.execute(text(f'DELETE FROM {name}'))

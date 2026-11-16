@@ -102,11 +102,11 @@ assert {i.constraint for i in issues} >= {'required', 'maximum'}
 
 **Interfaces:** `ToolAuditRecord` 在audit.py定义DDL全部字段，created_at可由数据库默认生成；`ToolAuditWriter(database, *, timeout_seconds: float = 1.0)`、`async write(record: ToolAuditRecord) -> bool`、`async drain() -> None`。成功返回True，写失败/超时返回False和脱密日志。`migrate_tools(database, ddl_path: Path) -> None`、CLI `--scope test|demo|acceptance`。
 
-- [ ] **Step 1 — 查SQLAlchemy 2.1.6映射/inspect文档、写红例。** 桌面SQL字节复制并计算固定SHA256；assert `sha256(repo_ddl)==sha256(source_ddl)`，`get_foreign_keys('tool_audit_logs') == []`，状态ENUM逐字为`成功/失败/超时/校验拦下/权限拒绝`，源、字段长度、无符号类型、索引/引擎/字符集一致；第二次迁移不删行，错表定义拒绝。审计普通写入测试用真实3307。
-- [ ] **Step 2 — 跑红例。** `python -m pytest tests/test_tool_audit_schema.py tests/test_tool_audit.py -q`（全部命令的python均指上文.venv）；预期缺映射/迁移FAIL。
-- [ ] **Step 3 — 实现映射、显式迁移和审计。** 独立Session，不复用业务事务；数据库NULL会话允许写入；错误512字符、摘要按本地4096字符上限截断，原结果不修改；不做不受控后台无限排队。线程DB调用超时后仍须有有界连接/语句超时和tracked drain，不能把wait_for当作已停止线程。fixture新增仅测试库审计清理，生产不用create_all。
-- [ ] **Step 4 — 跑绿与降级验证。** 同命令PASS；故障writer立即异常/受控阻塞均返回False，elapsed有界且任务可drain，未占业务事务；scope不符时零DDL；SHA核对桌面原件不变。
-- [ ] **Step 5 — 记笔记并提交。** `feat: add non-blocking tool audit storage and migration`；此任务不迁移3306演示库。
+- [x] **Step 1 — 查SQLAlchemy 2.1.6映射/inspect文档、写红例。** 桌面SQL字节复制并计算固定SHA256；assert `sha256(repo_ddl)==sha256(source_ddl)`，`get_foreign_keys('tool_audit_logs') == []`，状态ENUM逐字为`成功/失败/超时/校验拦下/权限拒绝`，源、字段长度、无符号类型、索引/引擎/字符集一致；第二次迁移不删行，错表定义拒绝。审计普通写入测试用真实3307。
+- [x] **Step 2 — 跑红例。** `python -m pytest tests/test_tool_audit_schema.py tests/test_tool_audit.py -q`（全部命令的python均指上文.venv）；预期缺映射/迁移FAIL。
+- [x] **Step 3 — 实现映射、显式迁移和审计。** 独立Session，不复用业务事务；数据库NULL会话允许写入；错误512字符、摘要按本地4096字符上限截断，原结果不修改；不做不受控后台无限排队。线程DB调用超时后仍须有有界连接/语句超时和tracked drain，不能把wait_for当作已停止线程。fixture新增仅测试库审计清理，生产不用create_all。
+- [x] **Step 4 — 跑绿与降级验证。** 同命令PASS；故障writer立即异常/受控阻塞均返回False，elapsed有界且任务可drain，未占业务事务；scope不符时零DDL；SHA核对桌面原件不变。
+- [x] **Step 5 — 记笔记并提交。** `feat: add non-blocking tool audit storage and migration`；此任务不迁移3306演示库。
 
 ### Task 3: 四段执行引擎、本地权限与结果契约
 

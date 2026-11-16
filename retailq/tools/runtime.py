@@ -8,6 +8,8 @@ from pydantic import ValidationError
 
 from retailq.config import Settings
 from retailq.errors import ServiceError
+from retailq.tools.contracts import ConfirmationGrant
+from retailq.tools.validation import validate_arguments
 
 
 @dataclass
@@ -17,6 +19,9 @@ class ToolContext:
     tool_call_id: str | None = None
     raw_question: str | None = None
     retrieval_result: object | None = None
+    turn_id: str | None = None
+    user_message_id: int | None = None
+    confirmation_grant: ConfirmationGrant | None = None
 
 
 @dataclass(frozen=True)
@@ -66,8 +71,14 @@ class ToolRegistry:
         if entry is None:
             return failure('unknown_tool','未注册该工具，未执行操作。')
         tool, retry_safe = entry
+        schema = tool.args_schema if isinstance(tool.args_schema,dict) else tool.args_schema.model_json_schema()
+        issues = validate_arguments(schema,call.get('args'))
+        if issues:
+            from dataclasses import asdict
+            return ToolOutcome({'ok':False,'error':{'code':'invalid_arguments',
+                'message':'工具参数不符合要求，未执行操作。','details':[asdict(i) for i in issues]}})
         try:
-            arguments = tool.args_schema.model_validate(call.get('args')).model_dump()
+            arguments = call['args'] if isinstance(tool.args_schema,dict) else tool.args_schema.model_validate(call['args']).model_dump()
         except (ValidationError, TypeError, ValueError):
             return failure('invalid_arguments','工具参数不符合要求，未执行操作。')
         write = tool.name == 'create_ticket'
@@ -102,9 +113,12 @@ class ToolRegistry:
             await asyncio.gather(*list(self.pending),return_exceptions=True)
 
 
-def build_registry(repository, context: ToolContext, settings: Settings) -> ToolRegistry:
-    from retailq.tools.business import business_tools
+def build_registry(repository, context: ToolContext, settings: Settings, *, snapshot=None, audit=None) -> ToolRegistry:
+    from retailq.tools.catalog import ToolCatalog,scan_builtin_plugins
+    if snapshot is None:
+        catalog=ToolCatalog();scan_builtin_plugins(catalog);snapshot=catalog.snapshot()
     registry = ToolRegistry(settings, repository, context)
-    for tool in business_tools(repository, context):
-        registry.register(tool,retry_safe=tool.name not in ('create_ticket','query_faq'))
+    registry.snapshot=snapshot
+    for definition in snapshot.definitions:
+        registry.register(definition.bind(repository,context),retry_safe=definition.policy.retry_safe)
     return registry

@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-11-16-ch08-plugin-tools-design.md`，用户2026-11-16批准：“批准这份规格及上述权限规则，进入计划阶段”。
 
-**Status:** 计划已编写及作者自审，待用户确认计划；尚未实施。沿用 RetailQ 的 Native 执行选择、本地 main，不推送。
+**Status:** 用户已确认计划，Native逐任务实施中。沿用 RetailQ 的 Native 执行选择、本地 main，不推送。
 
 ## Global Constraints
 
@@ -81,7 +81,7 @@ T5：`ToolSystem(settings, catalog, audit)` 持有共享目录/Client；`async d
 
 **Interfaces:** 产生上述 T1 类型及目录接口；`validate_arguments(schema: dict, arguments: object) -> tuple[ValidationIssue,...]`、`schema_fingerprint(definition: ToolDefinition) -> str`。插件 `register(catalog: ToolCatalog) -> None` 只登记工厂，不闭包捕获某个用户。过渡阶段保留旧工具行为，生产内置物流在T5原子下线。
 
-- [ ] **Step 1 — 核对文档并写红例。** Context7查 jsonschema、LangChain BaseTool/原始 dict args_schema；已查询 jsonschema v4.26.0，安装前核对发布元数据，使用兼容正式版精确锁定。采用明确Draft2020-12/声明支持的Draft7，缺省2020-12，未知方言拒绝注册；允许本地`#/$defs`引用，禁止隐式网络/文件取Schema。新增测试关键断言：
+- [x] **Step 1 — 核对文档并写红例。** Context7查 jsonschema、LangChain BaseTool/原始 dict args_schema；已查询 jsonschema v4.26.0，安装前核对发布元数据，使用兼容正式版精确锁定。采用明确Draft2020-12/声明支持的Draft7，缺省2020-12，未知方言拒绝注册；允许本地`#/$defs`引用，禁止隐式网络/文件取Schema。新增测试关键断言：
 
 ```python
 assert fresh.names == (*old.names, 'query_store_hours')  # 注册后新快照可见
@@ -91,10 +91,10 @@ assert {i.constraint for i in issues} >= {'required', 'maximum'}
 ```
 
 测试夹具在同文件定义，fresh.names为测试从definitions派生的元组，不要求产品额外添加names接口。另测 enum/extra/组合约束、非法Schema、外部引用不外呼、重复名不覆盖及两用户绑定不串上下文。
-- [ ] **Step 2 — 跑红例。** `.\.venv\Scripts\python.exe -m pytest tests/test_tool_catalog.py tests/test_tool_validation.py -q`；因新接口未实现而FAIL，保存红回执，不接受环境断线作红。
-- [ ] **Step 3 — 实现目录及插件迁移。** runtime保留导出；稳定扫包，只调用包内明确register；校验用原始Schema，错误路径用`$.field`/`$[0]`，不泄漏整个入参；注册深复制并生成稳定指纹。旧Pydantic业务校验保留在统一Schema之后，失败归invalid_arguments。
-- [ ] **Step 4 — 验证绿及旧工具回归。** 同一命令加 `tests/test_tools.py`；全部PASS，旧“五工具”断言此任务仍成立；`python -m pip check`无损坏依赖。
-- [ ] **Step 5 — 当场记录并提交。** 记录红绿/实际版本/文档来源、四项过程；显式暂存本任务路径及dev-notes，提交 `feat: add dynamic tool catalog and schema validation`。
+- [x] **Step 2 — 跑红例。** `.\.venv\Scripts\python.exe -m pytest tests/test_tool_catalog.py tests/test_tool_validation.py -q`；因新接口未实现而FAIL，保存红回执，不接受环境断线作红。
+- [x] **Step 3 — 实现目录及插件迁移。** runtime保留导出；稳定扫包，只调用包内明确register；校验用原始Schema，错误路径用`$.field`/`$[0]`，不泄漏整个入参；注册深复制并生成稳定指纹。旧Pydantic业务校验保留在统一Schema之后，失败归invalid_arguments。
+- [x] **Step 4 — 验证绿及旧工具回归。** 同一命令加 `tests/test_tools.py`；全部PASS，旧“五工具”断言此任务仍成立；`python -m pip check`无损坏依赖。
+- [x] **Step 5 — 当场记录并提交。** 记录红绿/实际版本/文档来源、四项过程；显式暂存本任务路径及dev-notes，提交 `feat: add dynamic tool catalog and schema validation`。
 
 ### Task 2: 原DDL迁移与可降级审计存储
 

@@ -114,7 +114,7 @@ assert {i.constraint for i in issues} >= {'required', 'maximum'}
 
 **Interfaces:** `LocalToolPolicy.from_file(path: Path) -> LocalToolPolicy`、`.for_key(key: ToolKey) -> ToolPolicy`；`async verify_confirmation(repository, context: ToolContext, call: dict, grant: ConfirmationGrant) -> bool`。结果函数 `format_result(value: object, policy: ToolPolicy) -> dict`；`ToolEngine(settings, snapshot, repository, context, audit)` 实现门面execute/preflight/drain，runtime委托给它。JSON配置顶层`version:1`、`tools:[{source,server,name,access,retry_safe,result_fields,enum_labels}]`，重复身份/非法值整份fail closed。
 
-- [ ] **Step 1 — 写红例。** fake handler/audit/verifier在测试内定义计数器与事件门闩：
+- [x] **Step 1 — 写红例。** fake handler/audit/verifier在测试内定义计数器与事件门闩：
 
 ```python
 assert denied.payload['error']['code'] == 'permission_denied'
@@ -126,10 +126,10 @@ assert write_timeout_audit.retry_count == 0 and write_calls == 1
 ```
 
 另测not_found一次、永久异常一次、暂时网络错误后成功两次、读持续超时、写迟到结果可drain、中文不转义、枚举投影、MCP错误包、未知工具也审计、writer失败不改变业务结果；参数内confirmed=true不能授权。
-- [ ] **Step 2 — 跑红例。** `python -m pytest tests/test_tool_engine.py tests/test_tool_permissions.py tests/test_tool_results.py -q`；预期统一校验/权限/审计未接通FAIL。
-- [ ] **Step 3 — 实现四段及包络。** 继承现有tool_timeout_seconds/只读1次重试上限；明确枚举暂时错误，不用所有OSError或database_unavailable泛化为网络抖动；退避固定有界0.05秒初值。审计duration从调用入口计到业务终态，不把writer耗时算执行耗时。finally中每次execute只尝试一条审计，取消保留收尾。retain写任务不重发；超时保留pending状态和未知回执。取消denial_reason通过同一执行入口落权限拒绝，不调用handler。外部write无确认协议恒拒绝。同步更新TicketActionService在已claim_action之后生成button来源grant，核对数据库动作、参数、call_id；不能留到T7才恢复旧按钮。
-- [ ] **Step 4 — 跑绿。** 上述命令加 `tests/test_tools.py`；全部PASS。旧写测试改为验证明确可信确认路径，不能为测试保留无确认写漏洞。
-- [ ] **Step 5 — 记笔记并提交。** `feat: unify tool execution validation permissions and audits`。
+- [x] **Step 2 — 跑红例。** `python -m pytest tests/test_tool_engine.py tests/test_tool_permissions.py tests/test_tool_results.py -q`；预期统一校验/权限/审计未接通FAIL。
+- [x] **Step 3 — 实现四段及包络。** 继承现有tool_timeout_seconds/只读1次重试上限；明确枚举暂时错误，不用所有OSError或database_unavailable泛化为网络抖动；退避固定有界0.05秒初值。审计duration从调用入口计到业务终态，不把writer耗时算执行耗时。finally中每次execute只尝试一条审计，取消保留收尾。retain写任务不重发；超时保留pending状态和未知回执。取消denial_reason通过同一执行入口落权限拒绝，不调用handler。外部write无确认协议恒拒绝。同步更新TicketActionService在已claim_action之后生成button来源grant，核对数据库动作、参数、call_id；不能留到T7才恢复旧按钮。
+- [x] **Step 4 — 跑绿。** 上述命令加 `tests/test_tools.py`；全部PASS。旧写测试改为验证明确可信确认路径，不能为测试保留无确认写漏洞。
+- [x] **Step 5 — 记笔记并提交。** `feat: unify tool execution validation permissions and audits`。
 
 ### Task 4: 两个官方SDK Streamable HTTP业务Server
 

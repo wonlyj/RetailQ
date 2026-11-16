@@ -66,3 +66,21 @@ class ConfirmationGrant:
     arguments_hash: str
     definition_hash: str
     interrupt_id: str | None
+
+
+@dataclass
+class ToolContext:
+    conversation_id: int
+    user_id: str
+    tool_call_id: str | None = None
+    raw_question: str | None = None
+    retrieval_result: object | None = None
+    turn_id: str | None = None
+    user_message_id: int | None = None
+    confirmation_grant: ConfirmationGrant | None = None
+
+
+@dataclass(frozen=True)
+class ToolOutcome:
+    payload: dict
+    receipt_state: Literal['unrecorded','persisted','pending'] = 'unrecorded'

@@ -57,7 +57,12 @@ class TicketActionService:
             if not claim['is_new']:
                 return await self._sql(self.repository.reconcile_action,cid,user_id,action_id)
             registry=build_registry(self.chat_repository,ToolContext(cid,user_id,claim['tool_call_id'],args['description']),self.settings)
-            outcome=await registry.execute({'id':claim['tool_call_id'],'name':'create_ticket','args':args})
+            from retailq.tools.permissions import button_grant
+            from retailq.tools.catalog import schema_fingerprint
+            call={'id':claim['tool_call_id'],'name':'create_ticket','args':args}
+            definition=next(d for d in registry.snapshot.definitions if d.key.name=='create_ticket')
+            grant=await button_grant(self.chat_repository,registry.context,call,schema_fingerprint(definition))
+            outcome=await registry.execute(call,grant=grant)
             result=await self._sql(self.repository.settle_action,cid,user_id,action_id,outcome)
             if registry.pending:
                 self._background(registry,lease,cid,user_id,action_id);transferred=True

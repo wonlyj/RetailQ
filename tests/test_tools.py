@@ -92,17 +92,27 @@ async def test_faq_and_late_ticket_commit(test_database, monkeypatch):
     def slow(*args):
         nonlocal attempts
         attempts += 1
-        time.sleep(0.08)
+        time.sleep(0.15)
         return original(*args)
     monkeypatch.setattr(repo,'create_ticket',slow)
-    registry = build_registry(repo, ToolContext(cid,'alice',call_id), Settings(_env_file=None,tool_timeout_seconds=0.01))
-    unknown = await registry.execute({'name':'create_ticket','args':{'description':'配送延迟','ticket_type':'投诉'},'id':call_id})
+    registry = build_registry(repo, ToolContext(cid,'alice',call_id), Settings(_env_file=None,tool_timeout_seconds=0.05))
+    from retailq.tools.permissions import button_grant
+    from retailq.tools.catalog import schema_fingerprint
+    call={'name':'create_ticket','args':{'description':'配送延迟','ticket_type':'投诉'},'id':call_id}
+    definition=next(d for d in registry.snapshot.definitions if d.key.name=='create_ticket')
+    grant=await button_grant(repo,registry.context,call,schema_fingerprint(definition))
+    unknown = await registry.execute(call,grant=grant)
     assert unknown.payload['error']['code'] == 'outcome_unknown'
     assert unknown.receipt_state == 'pending'
     await registry.drain()
     records = repo.load_messages(cid,'alice')
     receipts = [r for r in records if r.role=='tool']
     assert attempts == 1 and len(receipts) == 0
+    from retailq.tools.models import ToolAuditLog
+    from sqlalchemy import select
+    with test_database.sessions() as session:
+        audit=session.scalar(select(ToolAuditLog).where(ToolAuditLog.tool_call_id==call_id))
+        assert audit.status=='超时' and audit.retry_count==0 and audit.duration_ms>=10
     from retailq.conversation_context.audit import ReceiptAudit
     assert ReceiptAudit(test_database).load(cid,'alice',call_id)['ok'] is True
     registry.settings = Settings(_env_file=None, tool_timeout_seconds=1)
@@ -110,3 +120,4 @@ async def test_faq_and_late_ticket_commit(test_database, monkeypatch):
     miss = await registry.execute({'name':'query_faq','args':{'keyword':'邮费'},'id':'faq_2'})
     assert hit.payload['data']['found'] is True
     assert miss.payload['data'] == {'found':False,'items':[]}
+    assert miss.payload['error']['code']=='not_found'

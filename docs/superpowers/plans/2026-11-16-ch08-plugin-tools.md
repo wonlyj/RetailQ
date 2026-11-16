@@ -180,11 +180,11 @@ assert no_request_evidence is None  # “别帮我建工单”/引用/只有历�
 
 **Interfaces:** `ChatTicketReceipts(database).confirm(turn: TurnRef, user_id: str, *, interrupt_id: str, call: dict, definition_hash: str, request_key: str) -> ConfirmationGrant`；`.create(context: ToolContext, call: dict, grant: ConfirmationGrant) -> dict`；`.load(turn, user_id, call_id) -> dict | None`；`.record_failure(context, call_id, payload) -> None`。同步DB方法由调用者to_thread/write_sql执行。`verify_confirmation`按grant来源分别查旧WorkflowAction或workflow payload，不单信grant字段。
 
-- [ ] **Step 1 — 查SQLAlchemy事务/锁并写真实MySQL红例。** 无确认、跨用户、改description、改definition_hash、退款型聊天请求均拒绝，tickets增量0；有效确认重复提交返回同ticket_no，tickets增量1。事件门闩在提交之后checkpoint之前抛错，重建服务再load/create得到同号。写超时handler_count=1、retry_count=0，drain后能查回真实成功。旧按钮claim_action→grant仍完成，原接口不改。
-- [ ] **Step 2 — 跑红例。** `python -m pytest tests/test_chat_ticket_receipts.py tests/test_workflow_actions.py -q`，聊天来源不能建单/授权核验未实现FAIL。
-- [ ] **Step 3 — 实现聊天来源事务。** 会话锁下核对当前turn、pending、resume claim、用户原始证据、确认参数指纹，原子写Ticket+chat_tool_results；失败结果/未知状态不被重新发起写。旧按钮保留ReceiptAudit.create_ticket路径。chat事件说明“用户确认工单预览”，不写成“用户通过旧按钮”；历史投影读到真实动作结果，不能污染其他会话。取消只记录不可执行状态，留给T8引擎审计。
-- [ ] **Step 4 — 跑绿。** 同命令加 `tests/test_context_tool_audit.py tests/test_context_action_events.py tests/test_context_state.py`，全部PASS；真实SQL验证未增额外业务表，只用tickets和现有workflow payload。
-- [ ] **Step 5 — 记笔记并提交。** `feat: persist confirmed chat tickets with idempotent receipts`。
+- [x] **Step 1 — 查SQLAlchemy事务/锁并写真实MySQL红例。** 无确认、跨用户、改description、改definition_hash、退款型聊天请求均拒绝，tickets增量0；有效确认重复提交返回同ticket_no，tickets增量1。事件门闩在提交之后checkpoint之前抛错，重建服务再load/create得到同号。写超时handler_count=1、retry_count=0，drain后能查回真实成功。旧按钮claim_action→grant仍完成，原接口不改。
+- [x] **Step 2 — 跑红例。** `python -m pytest tests/test_chat_ticket_receipts.py tests/test_workflow_actions.py -q`，聊天来源不能建单/授权核验未实现FAIL。
+- [x] **Step 3 — 实现聊天来源事务。** 会话锁下核对当前turn、pending、resume claim、用户原始证据、确认参数指纹，原子写Ticket+chat_tool_results；失败结果/未知状态不被重新发起写。旧按钮保留ReceiptAudit.create_ticket路径。chat事件说明“用户确认工单预览”，不写成“用户通过旧按钮”；历史投影读到真实动作结果，不能污染其他会话。取消只记录不可执行状态，留给T8引擎审计。
+- [x] **Step 4 — 跑绿。** 同命令加 `tests/test_context_tool_audit.py tests/test_context_action_events.py tests/test_context_state.py`，全部PASS；真实SQL验证未增额外业务表，只用tickets和现有workflow payload。
+- [x] **Step 5 — 记笔记并提交。** `feat: persist confirmed chat tickets with idempotent receipts`。
 
 ### Task 8: agent_tools顶置interrupt、多种pending与恢复协议
 

@@ -55,7 +55,7 @@ class ReceiptAudit:
     def load_in_session(session,cid,call_id):
         turns = session.scalars(select(WorkflowTurn).where(WorkflowTurn.conversation_id==cid)).all()
         for turn in turns:
-            for key in ('tool_results','action_tool_results'):
+            for key in ('chat_tool_results','tool_results','action_tool_results'):
                 if call_id in turn.payload.get(key,{}):
                     return turn.payload[key][call_id]
         legacy = session.scalar(select(Message).where(Message.conversation_id==cid,Message.role=='tool',

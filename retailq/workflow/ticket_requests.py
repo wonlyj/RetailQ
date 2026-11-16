@@ -44,6 +44,7 @@ def request_messages(messages):
         if message.type=='human' and str(message.id or '').startswith('message:'):
             users.append({'id':int(message.id.split(':',1)[1]),'content':message.content})
         elif message.type=='ai':
+            if message.additional_kwargs.get('context_chat_ticket'):users=[]
             for call in message.tool_calls:calls[call['id']]=call['name']
         elif message.type=='tool' and calls.get(message.tool_call_id)=='create_ticket':
             import json

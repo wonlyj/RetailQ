@@ -69,6 +69,9 @@ async def verify_confirmation(repository,context,call,grant: ConfirmationGrant) 
             or grant.tool_call_id!=call.get('id') or grant.arguments_hash!=arguments_hash(call['args'])):return False
     try:
         if grant.source=='button':return await asyncio.to_thread(_button_row,repository,context,call)==grant.turn_id
+        if grant.source=='chat':
+            from retailq.workflow.ticket_receipts import ChatTicketReceipts
+            return await asyncio.to_thread(ChatTicketReceipts(repository.database).verify,context,call,grant)
         return False
     except Exception as exc:
         logger.warning('tool confirmation unavailable: %s',type(exc).__name__)

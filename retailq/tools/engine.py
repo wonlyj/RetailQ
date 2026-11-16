@@ -68,8 +68,13 @@ class ToolEngine:
             if definition.policy.access!='write':raise
             outcome=ToolOutcome(error_payload('tool_execution_failed','工单创建结果未确认，请稍后核查。'))
             try:
-                await asyncio.to_thread(self.repository.record_tool_failure,context.conversation_id,
-                    context.user_id,context.tool_call_id,outcome.payload)
+                if context.confirmation_grant and context.confirmation_grant.source=='chat':
+                    from retailq.workflow.ticket_receipts import ChatTicketReceipts
+                    await asyncio.to_thread(ChatTicketReceipts(self.repository.database).record_failure,
+                        context,context.tool_call_id,outcome.payload)
+                else:
+                    await asyncio.to_thread(self.repository.record_tool_failure,context.conversation_id,
+                        context.user_id,context.tool_call_id,outcome.payload)
                 return ToolOutcome(outcome.payload,'persisted')
             except Exception:return outcome
 

@@ -92,6 +92,10 @@ class HistoryLoader:
                                         name=call['name'],id=f'turn:{turn_id}:result:{call["id"]}'))
                     elif row.role=='assistant' and row.content:
                         messages.append(AIMessage(content=row.content,id=f'message:{row.id}'))
+                for call_id,result in payload.get('chat_tool_results',{}).items():
+                    if result.get('ok'):
+                        messages.append(AIMessage(content='用户确认工单预览后的真实回执：'+json.dumps(result['data'],ensure_ascii=False),
+                            id=f'chat-ticket:{turn_id}:{call_id}',additional_kwargs={'context_chat_ticket':True}))
                 final_id = workflow.final_message_id if workflow else next((m.id for m in reversed(group) if m.role=='assistant' and m.content and not m.tool_calls),None)
                 status = workflow.status if workflow else 'completed' if final_id else 'interrupted'
                 turns.append(ContextTurn(turn_id,user.id,final_id,tuple(messages),status,tuple(e['event_id'] for e in events)))

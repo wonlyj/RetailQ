@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-11-15-ch07-context-management-design.md`（2026-11-15 用户明确批准）。
 
-**Status:** 2026-11-15 用户确认计划并选择 Native，进入逐任务实施。用户授权生成桌面 Markdown 人工验收指南，前端网页由用户执行后反馈；未反馈不记 GUI 通过。所有未勾选步骤和 Expected 均是未来实施标准，绝不是已经通过的结果。
+**Status:** 2026-11-16 按用户“保持范围，明确列两项语义未过”的最终裁定完成实施和finish；两项FAIL保留，GUI未反馈不记通过。最初于2026-11-15确认计划、选择Native逐任务实施，桌面Markdown人工指南已按授权交付。具体真实成绩与限制见docs/ch07-evaluation.md，不将过程完成等同语义或GUI全项通过。
 
 ## Global Constraints
 

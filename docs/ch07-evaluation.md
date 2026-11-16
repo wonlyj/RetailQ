@@ -47,3 +47,9 @@ demo-b上游调用失败、demo-c因旧RAG策略绑定8192预算而安全拒绝�
 | 依赖/字节核对 | 本轮pip check、文件SHA与git diff --check | 无依赖冲突；桌面指南与仓库副本SHA相同，原桌面DDL SHA未变。 |
 
 未过项保持原冻结题意和失败标注：C23询问工具范围、C31回顾未确认动作状态，都被既有RAG分流保守拒答，没有正面完成问题。结构正确不能代替语义完成，报告不因“本章不改第六章闸”而自动改PASS。用户已明确选择保持本章范围、将两项语义未过列为既有限制交付，因此关闭范围裁定，继续T10和finish收尾；这不表示两项语义已通过。GUI未验、独立resume/replay日志Minor暂缓。全部执行裁定另存docs/ch07-native-rulings.md，原始账本与探针将在清理本计划技能目录前归档到artifacts/verification/ch07/native-execution。
+
+## Finish（2026-11-16）
+
+按用户最终裁定完成本章范围内交付，保留本地main、不推送。T10最终协议回归7 passed，两个proof本轮再执行均通过，最终实现字节与915 passed/4 skipped全套的测试树一致；收尾只改文档。Native临时目录182个文件已逐文件SHA256比对归档至`artifacts/verification/ch07/native-execution`，清单为同级`native-execution-manifest.json`，随后仅删除本计划技能临时目录。16条裁定和1项暂缓Minor均保留，其他计划目录、具名卷、原始历史、checkpoint与全部成功/失败报告保留。本任务18807/18808验收进程已退出并核对，人工指南端口可重新启动。
+
+本次开发finish不等于全项验收通过：两项语义未过仍为FAIL，GUI待用户反馈，4项故障库测试明确skip。

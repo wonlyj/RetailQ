@@ -137,11 +137,11 @@ assert write_timeout_audit.retry_count == 0 and write_calls == 1
 
 **Interfaces:** 每Server暴露 `create_server()` 返回安装版本官方FastMCP实例，CLI `python -m retailq.mcp_servers.logistics --host 127.0.0.1 --port 8101`、after_sales默认8102，端点`/mcp`。工具签名 `query_logistics(order_id: str) -> dict`、`query_warranty(product_id: str) -> dict`、`query_return_progress(order_id: str) -> dict`。CLI参数验证本地host/port，mock无数据库依赖。
 
-- [ ] **Step 1 — 核对版本后写协议红例。** Context7读所选v1的FastMCP构造/run、Streamable HTTP和MCP结果模型；核对adapters发布包要求mcp<2及现有core范围。锁兼容正式版、两份lock一致，不全量无关升级；确定API后用真实HTTP `initialize/list_tools/call_tool` 测三工具name/description/inputSchema及结果。断言每结果 `source=='demo'`、ID前导零原样、物流有`events`列表，未知mock状态不误报真实业务。
-- [ ] **Step 2 — 跑红例。** `python -m pytest tests/test_mcp_servers.py -q`；新模块不存在导致Server启动FAIL，不把端口冲突当业务红例。
-- [ ] **Step 3 — 实现两个Server及进程夹具。** SDK v1准确参数见查询记录；随机业务字段使用可枚举中文状态、时间字符串。夹具分配空闲端口、HTTP握手就绪、有界等待及finally清理自己PID，不连接DB。不创建测试专用非官方Server替代验收进程。
-- [ ] **Step 4 — 跑绿和smoke。** 单文件PASS；`python -m scripts.smoke_mcp --logistics-url http://127.0.0.1:8101/mcp --after-sales-url http://127.0.0.1:8102/mcp`输出三个真实协议结果和PID，exit0；`python -m pip check`无损坏依赖。
-- [ ] **Step 5 — 记笔记并提交。** `feat: add logistics and after-sales MCP servers`。
+- [x] **Step 1 — 核对版本后写协议红例。** Context7读所选v1的FastMCP构造/run、Streamable HTTP和MCP结果模型；核对adapters发布包要求mcp<2及现有core范围。锁兼容正式版、两份lock一致，不全量无关升级；确定API后用真实HTTP `initialize/list_tools/call_tool` 测三工具name/description/inputSchema及结果。断言每结果 `source=='demo'`、ID前导零原样、物流有`events`列表，未知mock状态不误报真实业务。
+- [x] **Step 2 — 跑红例。** `python -m pytest tests/test_mcp_servers.py -q`；新模块不存在导致Server启动FAIL，不把端口冲突当业务红例。
+- [x] **Step 3 — 实现两个Server及进程夹具。** SDK v1准确参数见查询记录；随机业务字段使用可枚举中文状态、时间字符串。夹具分配空闲端口、HTTP握手就绪、有界等待及finally清理自己PID，不连接DB。不创建测试专用非官方Server替代验收进程。
+- [x] **Step 4 — 跑绿和smoke。** 单文件PASS；`python -m scripts.smoke_mcp --logistics-url http://127.0.0.1:8101/mcp --after-sales-url http://127.0.0.1:8102/mcp`输出三个真实协议结果和PID，exit0；`python -m pip check`无损坏依赖。
+- [x] **Step 5 — 记笔记并提交。** `feat: add logistics and after-sales MCP servers`。
 
 ### Task 5: 每轮MCP发现、热权限和共享ToolSystem接入
 

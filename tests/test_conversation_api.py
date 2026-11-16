@@ -131,4 +131,3 @@ def test_legacy_rag_citations_and_source_binding_survive_server_restore(test_dat
         response=client.get(f'/api/conversations/{cid}/tool-calls/legacy-rag/sources',params={'user_id':'HistoryOwner'})
         assert response.status_code==200 and response.json()['citations']==row['citations']
     assert facts(test_database)==before
-

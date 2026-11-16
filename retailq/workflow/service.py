@@ -18,7 +18,7 @@ from retailq.errors import ServiceError
 from retailq.gateway import public_error
 from retailq.services.chat import ChatEvent
 from retailq.tools.runtime import ToolContext,build_registry
-from retailq.workflow.agent import READ_TOOLS,stage_reserve
+from retailq.workflow.agent import stage_reserve
 from retailq.workflow.sql import write_sql
 from retailq.workflow.contracts import TurnRef
 from retailq.workflow.pending import PendingTurns,pending_from_snapshot,public_pending,recovery_error

@@ -52,6 +52,10 @@ class WorkflowState(TypedDict, total=False):
     resolved_question: str
     messages: Annotated[list[AnyMessage], add_messages]
     context_schema_version: int
+    static_prefix_tokens: int
+    tool_schema_tokens: int
+    tool_capabilities: list[dict]
+    ticket_request: dict | None
     context_snapshot: dict
     context_projection: dict
     event_ids: list[str]

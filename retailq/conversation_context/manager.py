@@ -20,7 +20,8 @@ class ContextManager:
     def set_summary_scheduler(self,schedule):
         self.schedule=schedule
 
-    async def prepare(self,cid,user_id,*,state,current_user_message_id):
+    async def prepare(self,cid,user_id,*,state,current_user_message_id,static_prefix_tokens=None):
+        static_cost=self.static_prefix_tokens if static_prefix_tokens is None else static_prefix_tokens
         snapshot=await asyncio.to_thread(self.repository.load_snapshot,cid,user_id)
         turns=await asyncio.to_thread(self.history_loader.load,cid,user_id)
         originals={m.id:m for m in state.get('messages',[])}
@@ -31,7 +32,7 @@ class ContextManager:
             current=next(t.messages for t in turns if t.user_message_id==current_user_message_id)
         summary_text=render_summaries(snapshot.summaries)
         summary_tokens=self.estimator.text(summary_text)+8 if summary_text else 0
-        budget=calculate_budget(self.settings,static_prefix_tokens=self.static_prefix_tokens,summary_tokens=summary_tokens)
+        budget=calculate_budget(self.settings,static_prefix_tokens=static_cost,summary_tokens=summary_tokens)
         validate_context_budget(budget)
         projection=project_layers(snapshot,budget,current=current,estimator=self.estimator)
         if snapshot.layer1_from_msg_id!=projection.layer1_from_msg_id:
@@ -40,7 +41,7 @@ class ContextManager:
             if not changed:
                 fresh=await asyncio.to_thread(self.repository.load_snapshot,cid,user_id)
                 fresh_text=render_summaries(fresh.summaries)
-                budget=calculate_budget(self.settings,static_prefix_tokens=self.static_prefix_tokens,
+                budget=calculate_budget(self.settings,static_prefix_tokens=static_cost,
                     summary_tokens=self.estimator.text(fresh_text)+8 if fresh_text else 0)
                 validate_context_budget(budget)
                 projection=project_layers(replace(fresh,turns=turns),budget,current=current,estimator=self.estimator)
@@ -54,4 +55,5 @@ class ContextManager:
         return projection
 
     async def after_turn(self,cid,user_id,*,state):
-        return await self.prepare(cid,user_id,state=state,current_user_message_id=state['user_message_id'])
+        return await self.prepare(cid,user_id,state=state,current_user_message_id=state['user_message_id'],
+                                  static_prefix_tokens=state.get('static_prefix_tokens'))

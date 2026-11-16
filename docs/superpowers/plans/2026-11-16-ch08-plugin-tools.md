@@ -161,7 +161,7 @@ assert write_timeout_audit.retry_count == 0 and write_calls == 1
 
 **Interfaces:** `ContextManager.prepare(..., current_user_message_id, static_prefix_tokens: int | None = None)`显式传本轮成本，after_turn从state持久化`tool_schema_tokens/static_prefix_tokens`取同值；不改共享 `.static_prefix_tokens` 来实现动态。IntentResult保持八类解析兼容，新增`工具办理`枚举路由business，模型输入带本轮本地可用能力；不得每新增工具再改枚举。`TicketRequestEvidence(request_message_id: int, description_message_ids: tuple[int,...], description: str, ticket_type: str)`，`resolve_ticket_request(user_messages: tuple[dict,...]) -> TicketRequestEvidence | None` 为保守的用户原文规则，不接受MCP/摘要/模型代写片段；确认“帮我建个工单”保留未完成请求，后续事实补齐可合并，否定/取消会撤销。
 
-- [ ] **Step 1 — 查LangChain schema绑定后写后端红例，冻结Prompt样例。** 受控gateway从实际schemas选新增query_store_hours，断言模型工具清单有它且engine审计成功；READ_TOOLS不再挡新注册工具；校验失败ToolMessage回灌后模型可修正。两会话不同schema长度并发断言成本彼此独立，越预算返回明确错误。新增Schema的optional/union保持语义；不得为strict=True强行把可选改必填，必要时工具绑定按官方支持选择strict=None/False，并保留引擎严格验证。冻结至少24条标签，包含Review Focus第5项与退款/政策/旧投诉回归。
+- [x] **Step 1 — 查LangChain schema绑定后写后端红例，冻结Prompt样例。** 受控gateway从实际schemas选新增query_store_hours，断言模型工具清单有它且engine审计成功；READ_TOOLS不再挡新注册工具；校验失败ToolMessage回灌后模型可修正。两会话不同schema长度并发断言成本彼此独立，越预算返回明确错误。新增Schema的optional/union保持语义；不得为strict=True强行把可选改必填，必要时工具绑定按官方支持选择strict=None/False，并保留引擎严格验证。冻结至少24条标签，包含Review Focus第5项与退款/政策/旧投诉回归。
 
 ```python
 assert selected_tool == 'query_store_hours' and handler_calls == 1
@@ -169,10 +169,10 @@ assert first_cost == before_second_conversation_cost
 assert no_request_evidence is None  # “别帮我建工单”/引用/只有历史摘要
 ```
 
-- [ ] **Step 2 — 运行后端红例和修改前评估。** `python -m pytest tests/test_dynamic_agent_tools.py tests/test_dynamic_tool_budget.py tests/test_ticket_requests.py tests/test_plugin_tool_eval.py -q`；新工具被硬白名单挡住FAIL。评估脚本本身用受控upstream先红绿：缺答案、漏标签、错误工具或缺审计须exit1，完整匹配才exit0，不能只检查HTTP200。最小采集器可用后执行 `python -m scripts.evaluate_plugin_tools --cases evals/ch08_tool_cases.jsonl --output artifacts/evals/ch08/prompt-before`，先跑现Prompt基线，失败保留；不是用代码红例替代Prompt评估。
-- [ ] **Step 3 — 实现动态路由和预算接口，再改Prompt。** 删除活路径READ_TOOLS过滤和固定点名能力约束；core/other仍按流程限制，但明确新能力及聊天请求先走工具办理。调用超出本轮清单仍进统一拒绝/未知工具结果，不能在Agent抛异常吞审计。模型提出create_ticket不等于授权，证据由原始用户轮次检查。具体识别规则以标签验证保守范围，不假称覆盖所有中文表达。现有workflow_max_tool_steps/model_calls不变。
-- [ ] **Step 4 — 跑绿与评估。** 三份新单测加 `tests/test_router_protocols.py tests/test_router_graph.py tests/test_context_budget.py tests/test_context_manager.py tests/test_context_composition.py tests/test_workflow_budget.py` PASS；`--output artifacts/evals/ch08/prompt-after`逐条比标签并作者审读。直接新工具/在保/退货进度实际抵达Agent，普通退款政策走旧路径，普通投诉保留旧建议；每条失败有原文，未达到要求则修Prompt重新用新目录评估。
-- [ ] **Step 5 — 记笔记并提交。** `feat: expose dynamic tool capabilities to the customer agent`；demo_tool_registration通过同一运行进程catalog注册样例工具，不做动态Python上传HTTP接口。
+- [x] **Step 2 — 运行后端红例和修改前评估。** `python -m pytest tests/test_dynamic_agent_tools.py tests/test_dynamic_tool_budget.py tests/test_ticket_requests.py tests/test_plugin_tool_eval.py -q`；新工具被硬白名单挡住FAIL。评估脚本本身用受控upstream先红绿：缺答案、漏标签、错误工具或缺审计须exit1，完整匹配才exit0，不能只检查HTTP200。最小采集器可用后执行 `python -m scripts.evaluate_plugin_tools --cases evals/ch08_tool_cases.jsonl --output artifacts/evals/ch08/prompt-before`，先跑现Prompt基线，失败保留；不是用代码红例替代Prompt评估。
+- [x] **Step 3 — 实现动态路由和预算接口，再改Prompt。** 删除活路径READ_TOOLS过滤和固定点名能力约束；core/other仍按流程限制，但明确新能力及聊天请求先走工具办理。调用超出本轮清单仍进统一拒绝/未知工具结果，不能在Agent抛异常吞审计。模型提出create_ticket不等于授权，证据由原始用户轮次检查。具体识别规则以标签验证保守范围，不假称覆盖所有中文表达。现有workflow_max_tool_steps/model_calls不变。
+- [x] **Step 4 — 跑绿与评估。** 三份新单测加 `tests/test_router_protocols.py tests/test_router_graph.py tests/test_context_budget.py tests/test_context_manager.py tests/test_context_composition.py tests/test_workflow_budget.py` PASS；`--output artifacts/evals/ch08/prompt-after`逐条比标签并作者审读。直接新工具/在保/退货进度实际抵达Agent，普通退款政策走旧路径，普通投诉保留旧建议；每条失败有原文，未达到要求则修Prompt重新用新目录评估。
+- [x] **Step 5 — 记笔记并提交。** `feat: expose dynamic tool capabilities to the customer agent`；demo_tool_registration通过同一运行进程catalog注册样例工具，不做动态Python上传HTTP接口。
 
 ### Task 7: 聊天建单持久授权、原子回执与旧按钮兼容
 

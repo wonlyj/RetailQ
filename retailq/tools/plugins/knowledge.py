@@ -37,4 +37,4 @@ def make_tool(repository, context):
 
 
 def register(catalog):
-    register_factory(catalog, make_tool, access='read', retry_safe=False)
+    register_factory(catalog, make_tool, access='read', retry_safe=False,agent_visible=False)

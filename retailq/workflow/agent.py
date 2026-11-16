@@ -20,7 +20,7 @@ from retailq.services.chat import ChatEvent
 from retailq.workflow.budget import BudgetExceeded, BudgetLedger
 from retailq.workflow.sql import write_sql
 
-READ_TOOLS = frozenset(('query_order', 'query_product', 'query_logistics'))
+READ_TOOLS = frozenset(('query_order', 'query_product', 'query_logistics'))  # Legacy import only; live paths use registry policy.
 LIMIT_ANSWER = '本轮查询已达到步骤或预算上限，请补充信息或分开提问；已完成的查询记录会保留。'
 DECISION_STAGE = '[workflow_decision] 当前请求仅为控制决策阶段，不是最终答复阶段。每次最多申请一个工具、查询一个订单。即使用户要求查多单，也必须先查一单、等待真实回执，再在下一次决策查另一单；禁止一次输出多个tool_calls。若无需调用工具，输出必须逐字符合以下四种结构之一：{"actions":[]}、{"actions":["handoff"]}、{"actions":["ticket"]}、{"actions":["handoff","ticket"]}。字段只能有actions，值只能是这些英文动作标识的数组，不输出退款资格、原因、订单号或其他字段。禁止在JSON前后输出任何自然语言、追问或解释；下一次独立请求才生成用户可见的答复。'
 
@@ -67,8 +67,8 @@ class AgentSteps:
         self.gateway,self.registry,self.settings,self.emit=gateway,registry,settings,emit
         self.repository,self.turn=repository,turn
         self.deadline=deadline if deadline is not None else time.monotonic()+settings.workflow_turn_timeout_seconds
-        self.tools=[t for t in registry.tools if t.name in READ_TOOLS]
-        self.schemas=[convert_to_openai_tool(t,strict=True) for t in self.tools]
+        self.tools=registry.agent_tools
+        self.schemas=[convert_to_openai_tool(t,strict=False) for t in self.tools]
         self.estimator=TokenEstimator(settings)
         self.schema_cost=self.estimator.messages([],self.schemas)
         self.prompt=(Path(__file__).resolve().parents[1]/'prompts/workflow_agent.txt').read_text(encoding='utf-8')
@@ -84,7 +84,7 @@ class AgentSteps:
         return compose_invocation(projection,stage=stage,static_prompt=prefix,raw_question=raw,
             resolved_question=state.get('resolved_question',raw),evidence=state.get('evidence') or {},
             dynamic_data={'stage':stage,'route':state.get('route'),'instruction':instruction,'turn_id':state.get('turn_id'),
-                          'executed_steps':self._agent(state)['step']},current_messages=current,tool_schemas=self.schemas,estimator=self.estimator)
+                          'executed_steps':self._agent(state)['step'],'ticket_request':state.get('ticket_request')},current_messages=current,tool_schemas=self.schemas,estimator=self.estimator)
 
     def _reserve(self,state,invocation,stage):
         agent=self._agent(state)
@@ -122,7 +122,6 @@ class AgentSteps:
         if len(calls)>1:raise ServiceError('multiple_tool_calls',502,'单步只能执行一个工具，本轮未执行工具。')
         if calls:
             call=calls[0]
-            if restricted or call['name'] not in READ_TOOLS:raise ServiceError('agent_tool_denied',502,'该工具不能由客服Agent自动执行。')
             if exhausted:return self.limited({**state,'agent':agent})
             if self.estimator.messages([decision.selection])>self.settings.context_tool_call_tokens:
                 raise ServiceError('tool_call_budget_exceeded',422,'工具申请超出预留预算，未执行。')
@@ -138,12 +137,12 @@ class AgentSteps:
     async def execute(self,state):
         if time.monotonic()>=self.deadline:return self.limited(state)
         agent=self._agent(state);selection=AIMessage.model_validate(agent['pending_selection']);call=selection.tool_calls[0]
-        if state.get('route') in ('core','other') or call['name'] not in READ_TOOLS:raise ServiceError('agent_tool_denied',502,'禁止自动执行该工具。')
         if self.repository is not None:await write_sql(self.repository.record_tool_request,self.turn,selection)
         self.registry.context.tool_call_id=call['id'];status={'tool_call_id':call['id'],'name':call['name']}
         self.emit(ChatEvent('tool_status',{**status,'status':'running'}))
         try:
-            async with asyncio.timeout(max(0,self.deadline-time.monotonic())):result=await self.registry.execute(call)
+            async with asyncio.timeout(max(0,self.deadline-time.monotonic())):
+                result=await self.registry.execute(call,denial_reason='当前流程不允许自动执行工具。' if state.get('route') in ('core','other') else None)
         except TimeoutError:return self.limited(state)
         if self.repository is not None:await write_sql(self.repository.record_tool_result,self.turn,call['id'],result.payload)
         prefix=f'turn:{self.turn.turn_id}' if self.turn else 'standalone'

@@ -15,7 +15,7 @@ from retailq.conversation_context.composition import encode_projection
 from langchain_core.messages import SystemMessage
 from langchain_core.utils.function_calling import convert_to_openai_tool
 from retailq.tools.runtime import build_registry,ToolContext
-from retailq.workflow.agent import READ_TOOLS,stage_reserve
+from retailq.workflow.agent import stage_reserve
 import logging
 from sqlalchemy import inspect
 from retailq.errors import ServiceError
@@ -56,8 +56,8 @@ class WorkflowRuntime:
         await asyncio.to_thread(check_schema)
         estimator=TokenEstimator(settings)
         prompt=(Path(__file__).resolve().parents[1]/'prompts/workflow_agent.txt').read_text(encoding='utf-8')
-        tools=[t for t in build_registry(None,ToolContext(0,'startup'),settings).tools if t.name in READ_TOOLS]
-        schemas=[convert_to_openai_tool(t,strict=True) for t in tools]
+        tools=build_registry(None,ToolContext(0,'startup'),settings,snapshot=tool_system.catalog.snapshot()).agent_tools
+        schemas=[convert_to_openai_tool(t,strict=False) for t in tools]
         static_cost=estimator.messages([SystemMessage(content=prompt)],schemas)+stage_reserve(settings)
         budget=calculate_budget(settings,static_prefix_tokens=static_cost)
         logging.getLogger('retailq.context').info(json.dumps({'event':'context budget','history_tokens':budget.history_tokens,
@@ -147,15 +147,22 @@ class WorkflowRuntime:
                 logging.getLogger('retailq.context').info(json.dumps({'event':'context repair',
                     'conversation_id':turn.ref.conversation_id,'user_id':turn.user_id,'prior_count':len(prior),'restored_count':len(complete)},ensure_ascii=False))
             else:messages=[message for message in complete if message.id not in known]
+        static_cost=self.context.estimator.messages([SystemMessage(content=turn.agent.prompt)],turn.agent.schemas)+stage_reserve(self.settings)
         projection=await self.context.prepare(turn.ref.conversation_id,turn.user_id,
-            state={'messages':complete},current_user_message_id=turn.ref.user_message_id)
+            state={'messages':complete},current_user_message_id=turn.ref.user_message_id,static_prefix_tokens=static_cost)
+        from dataclasses import asdict
+        from retailq.workflow.ticket_requests import resolve_ticket_request,request_messages
+        request=resolve_ticket_request(request_messages(complete))
         turn.prepared=type(turn.prepared)(input_tokens_estimate=self.context.estimator.messages([
             *projection.layer2_messages,*projection.layer1_messages,*projection.current_messages]),
             dropped_history_messages=len(complete)-len(projection.layer1_messages)-len(projection.layer2_messages)-len(projection.current_messages))
         return {'turn_id':turn.ref.turn_id,'user_message_id':turn.ref.user_message_id,
             'conversation_id':turn.ref.conversation_id,'user_id':turn.user_id,'raw_question':turn.raw_question,
             'resolved_question':turn.raw_question,'messages':messages,
-            'context_schema_version':7,'context_snapshot':{'snapshot_id':projection.snapshot_id},'context_projection':encode_projection(projection),'event_ids':[], 'intent':'','route':'',
+            'context_schema_version':7,'context_snapshot':{'snapshot_id':projection.snapshot_id},'context_projection':encode_projection(projection),
+            'static_prefix_tokens':static_cost,'tool_schema_tokens':turn.agent.schema_cost,
+            'tool_capabilities':[{'name':tool.name,'description':tool.description} for tool in turn.agent.tools],
+            'ticket_request':asdict(request) if request else None,'event_ids':[], 'intent':'','route':'',
             'evidence':{},'gate':None,'agent':{},'answer':'','finish_reason':None,'actions':[],
             'final_message_id':None,'trace':[],'status':'active','router_version':6,'confidence':0,
             'preprocess_calls':{},'query_plan':{},'queries':[],'policy_mode':None,'order_id':None,

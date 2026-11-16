@@ -23,6 +23,7 @@ class ToolPolicy:
     timeout_seconds: float | None = None
     result_fields: tuple[str, ...] = ()
     enum_labels: dict[str, dict[str, str]] | None = None
+    agent_visible: bool = True
 
 
 @dataclass(frozen=True)

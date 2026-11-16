@@ -7,7 +7,7 @@ from retailq.errors import ServiceError
 from retailq.workflow.contracts import strict_object
 
 RouterObserver = Callable[[dict], Awaitable[None]]
-INTENTS = ('物流','订单','商品咨询','退款退货','售后','投诉','闲聊','其他')
+INTENTS = ('物流','订单','商品咨询','退款退货','售后','投诉','闲聊','其他','工具办理')
 
 
 @dataclass(frozen=True)

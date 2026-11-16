@@ -111,8 +111,8 @@ async def test_no_tool_control_decision_forces_json():
         model.bind_tools.return_value=bound
         available=[Mock()]
         assert (await gateway.decide_agent([HumanMessage(content='无需再查工具')],available,max_tokens=128)).actions==()
-        model.bind_tools.assert_called_once_with(available,tool_choice='auto',parallel_tool_calls=False,strict=True)
-        assert bound.ainvoke.call_args.kwargs['response_format']=={'type':'json_object'}
+        model.bind_tools.assert_called_once_with(available,tool_choice='auto',parallel_tool_calls=False,strict=False)
+        assert bound.ainvoke.call_args.kwargs['extra_body']['response_format']=={'type':'json_object'}
         gateway.settings=gateway.settings.model_copy(update={'openai_base_url':'https://api.deepseek.com/v1','openai_model':'deepseek-flash'})
         await gateway.decide_agent([HumanMessage(content='JSON控制')],[],max_tokens=128)
         assert bound.ainvoke.call_args.kwargs['extra_body']=={'thinking':{'type':'disabled'}}

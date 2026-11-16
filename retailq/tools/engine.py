@@ -37,6 +37,11 @@ class ToolEngine:
     def tools(self):
         return [d.bind(self.repository,self.context) for d in self.snapshot.definitions if d.policy.access!='deny']
 
+    @property
+    def agent_tools(self):
+        return [d.bind(self.repository,self.context) for d in self.snapshot.definitions
+                if d.policy.access!='deny' and d.policy.agent_visible]
+
     def register(self,tool,*,retry_safe):
         schema=tool.args_schema if isinstance(tool.args_schema,dict) else tool.args_schema.model_json_schema()
         catalog=ToolCatalog()

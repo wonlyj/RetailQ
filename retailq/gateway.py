@@ -108,8 +108,10 @@ class OpenAIModelGateway:
                 if (urlparse(self.settings.openai_base_url or '').hostname=='api.deepseek.com'
                         and (self.settings.openai_model or '').lower().startswith('deepseek')):
                     options.update(extra_body={'thinking':{'type':'disabled'}},temperature=0)
-                if tools:options['response_format']={'type':'json_object'}
-                model=(self.model.bind_tools(tools,tool_choice='auto' if allow_tools else 'none',parallel_tool_calls=False,strict=True) if tools
+                if tools:
+                    # Provider JSON mode without SDK auto-parse, which rejects non-strict tools.
+                    options.setdefault('extra_body',{})['response_format']={'type':'json_object'}
+                model=(self.model.bind_tools(tools,tool_choice='auto' if allow_tools else 'none',parallel_tool_calls=False,strict=False) if tools
                        else self.model.bind(response_format={'type':'json_object'}))
                 response = await model.ainvoke(messages,**options)
             reason = response.response_metadata.get('finish_reason')
@@ -210,7 +212,7 @@ class OpenAIModelGateway:
                         if message['role']=='assistant' and message.get('tool_calls'):
                             message['reasoning_content']=''
                     options['extra_body']={'messages':wire}
-                model=self.model.bind_tools(tools,tool_choice='none',parallel_tool_calls=False,strict=True) if tools else self.model
+                model=self.model.bind_tools(tools,tool_choice='none',parallel_tool_calls=False,strict=False) if tools else self.model
                 async with aclosing(model.astream(messages,**options)) as stream:
                     async for chunk in stream:
                         if chunk.tool_calls or chunk.tool_call_chunks or chunk.additional_kwargs.get("tool_calls"):

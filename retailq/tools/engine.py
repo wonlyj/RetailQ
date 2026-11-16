@@ -82,6 +82,9 @@ class ToolEngine:
         start=time.monotonic();retries=0;status='失败';definition=None;outcome=None
         try:
             preflight=self.preflight(call);definition=preflight.definition
+            if denial_reason:
+                status='权限拒绝'
+                outcome=ToolOutcome(error_payload('permission_denied',denial_reason));return outcome
             if definition is None:
                 outcome=ToolOutcome(error_payload('unknown_tool','未注册该工具，未执行操作。'));return outcome
             if preflight.issues:

@@ -88,7 +88,7 @@ def build_graph(agent,classifier,evidence,repository,checkpointer,*,query_steps=
         return node
 
     for name,fn in [('resolve',resolve),('intent',intent),('route',route),('retrieve',retrieve),('gate',gate),
-                    ('agent_decide',decide),('tools',tools),('answer',answer),('complaint',complaint),
+                    ('agent_decide',decide),('agent_tools',tools),('answer',answer),('complaint',complaint),
                     ('smalltalk',smalltalk),('fallback',fallback),('log',log),('resolve_order',resolve_order),
                     ('select_order',select_order),('load_order',load_order),('plan_query',plan_query),
                     ('expand_query',expand_query),('retrieve_policy',retrieve_policy),('cancelled',cancelled)]:
@@ -109,8 +109,9 @@ def build_graph(agent,classifier,evidence,repository,checkpointer,*,query_steps=
     graph.add_edge('retrieve','gate')
     graph.add_conditional_edges('gate',lambda s:'agent_decide' if s['gate']['allowed'] else 'fallback',
                                 {'agent_decide':'agent_decide','fallback':'fallback'})
-    graph.add_conditional_edges('agent_decide',lambda s:s['status'],{'tool':'tools','answer':'answer','limited':'log'})
-    graph.add_edge('tools','agent_decide')
+    graph.add_conditional_edges('agent_decide',lambda s:s['status'],{'tool':'agent_tools','answer':'answer','limited':'log'})
+    graph.add_conditional_edges('agent_tools',lambda s:'answer' if s.get('status')=='answer' else 'agent_decide',
+                                {'answer':'answer','agent_decide':'agent_decide'})
     for name in ('answer','complaint','smalltalk','fallback'):graph.add_edge(name,'log')
     graph.add_edge('log',END)
     return graph.compile(checkpointer=checkpointer)

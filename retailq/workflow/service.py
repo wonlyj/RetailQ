@@ -71,7 +71,7 @@ class WorkflowChatService:
                 lease=self.coordinator.try_acquire('conversation',str(cid))
                 if lease is None:raise ServiceError('conversation_busy',409,'该会话仍在处理上一轮，请稍后再试。')
                 if await self.pending_turns.read(cid,body.user_id):
-                    raise ServiceError('pending_order_selection',409,'请先选择订单或取消当前订单选择，再发送新消息。')
+                    raise ServiceError('pending_order_selection',409,'请先处理当前确认卡片或取消，再发送新消息。')
                 await self._write(self.workflow_repository.interrupt_active,cid,body.user_id)
             context=ToolContext(cid or 0,body.user_id,raw_question=body.message)
             snapshot=await self.runtime.tool_system.discover(context)
@@ -120,7 +120,7 @@ class WorkflowChatService:
         lease=self.coordinator.try_acquire('conversation',str(cid))
         if lease is not None:
             try:
-                if row['status'] in ('active','waiting_order'):
+                if row['status'] in ('active','waiting_order','waiting_ticket'):
                     pending=await self.pending_turns.read(cid,user_id)
                     if pending is None and row['status']=='active':
                         snapshot=await self.runtime.snapshot(cid)
@@ -145,8 +145,12 @@ class WorkflowChatService:
                 pending=await self.pending_turns.read(cid,body.user_id)
                 if pending is None or pending['turn_id']!=turn_id or pending['interrupt_id']!=body.interrupt_id:
                     raise recovery_error()
-                if not body.cancel and body.order_id not in {o['order_id'] for o in pending['options']}:
-                    raise ServiceError('order_selection_invalid',409,'请选择当前卡片中的订单。')
+                if not body.cancel:
+                    if pending.get('kind')=='ticket_preview':
+                        if getattr(body,'confirm',False) is not True:
+                            raise ServiceError('ticket_confirmation_invalid',409,'请确认当前工单预览。')
+                    elif getattr(body,'order_id',None) not in {o['order_id'] for o in pending['options']}:
+                        raise ServiceError('order_selection_invalid',409,'请选择当前卡片中的订单。')
                 refreshed=await self._write(self.workflow_repository.get_turn,turn_id,body.user_id)
                 remaining=min(pending['pause_budget']['remaining_active_seconds'],refreshed['payload']['remaining_active_seconds'])
                 if remaining<=0 and not body.cancel:raise ServiceError('workflow_timeout',409,'本轮执行时间已耗尽，请取消后重试。')
@@ -185,7 +189,7 @@ class WorkflowChatService:
                     snapshot=await turn.graph.aget_state(config);state=snapshot.values
                     pending=await self.pending_turns.reconcile(turn.ref,snapshot)
                     if pending is not None:
-                        yield ChatEvent('order_selector',public_pending(pending))
+                        yield ChatEvent('ticket_preview' if pending.get('kind')=='ticket_preview' else 'order_selector',public_pending(pending))
                         await self.release(turn)
                         yield ChatEvent('paused',{k:pending[k] for k in ('conversation_id','turn_id','interrupt_id')})
                         return

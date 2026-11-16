@@ -192,11 +192,11 @@ assert no_request_evidence is None  # “别帮我建工单”/引用/只有历�
 
 **Interfaces:** `TicketSteps(registry, repository, turn, *, deadline, emit)`、`async before_execute(state: dict, call: dict) -> ConfirmationGrant | None`。`ResumeTicketRequest`字段user_id/interrupt_id/request_key/confirm:bool=False/cancel:bool=False，confirm/cancel恰一true、extra forbid；旧ResumeOrderRequest继续接受原order_id/cancel请求。pending序列化带kind，订单旧格式默认order_selector，ticket_preview带ticket_type/description/tool_call_id/definition_hash/arguments_hash；接口仍`POST /api/conversations/{cid}/turns/{turn_id}/resume`。
 
-- [ ] **Step 1 — 查当前LangGraph interrupt/Command版本后写真实图红例。** `graph.astream`首次pause时handler_count=0、tickets增量0、无终态审计；有效confirm恢复后有工单号和一条成功审计；cancel恢复无工单并一条权限拒绝、ToolMessage含permission_denied。缺描述不显示卡。Schema校验失败直接工具结果、无预览。跨会话/旧interrupt/伪造confirmed/改payload拒绝；退款型聊天拒绝且引导专用入口。
-- [ ] **Step 2 — 跑红例。** `python -m pytest tests/test_ticket_interrupt.py tests/test_ticket_resume_api.py -q`；原pending只认order_selector FAIL。
-- [ ] **Step 3 — 实现顶置确认与resume。** tools节点改agent_tools，纯preflight和读取持久请求后才interrupt，任何record_tool_request/handler放后面；不catch GraphInterrupt。resume_claim按interrupt_id存map并兼容旧单槽，确认参数只取checkpoint/payload；恢复前重读本地权限和检查定义指纹，撤权/变化拒绝旧确认并审计。取消进入engine denial、归还模型解释本次取消，不走handler。活动deadline在暂停前保存，恢复只扣执行时间。多次确认同request_key重放原结果，确认/取消竞争只接受第一份claim。
-- [ ] **Step 4 — 跑绿及顺序恢复反例。** 上述命令加真实双暂停：先订单卡、恢复后工单卡、第二次恢复成功；断言两个interrupt_id不同、两个claim存在、remaining不增长。再测SQL已成功/回复断线后重放，tickets仍1；`tests/test_workflow_recovery.py tests/test_router_pending.py tests/test_router_resume.py tests/test_router_orders.py tests/test_router_refunds.py tests/test_context_tool_audit.py`回归PASS。
-- [ ] **Step 5 — 记笔记并提交。** `feat: pause chat ticket calls for verified frontend confirmation`。
+- [x] **Step 1 — 查当前LangGraph interrupt/Command版本后写真实图红例。** `graph.astream`首次pause时handler_count=0、tickets增量0、无终态审计；有效confirm恢复后有工单号和一条成功审计；cancel恢复无工单并一条权限拒绝、ToolMessage含permission_denied。缺描述不显示卡。Schema校验失败直接工具结果、无预览。跨会话/旧interrupt/伪造confirmed/改payload拒绝；退款型聊天拒绝且引导专用入口。
+- [x] **Step 2 — 跑红例。** `python -m pytest tests/test_ticket_interrupt.py tests/test_ticket_resume_api.py -q`；原pending只认order_selector FAIL。
+- [x] **Step 3 — 实现顶置确认与resume。** tools节点改agent_tools，纯preflight和读取持久请求后才interrupt，任何record_tool_request/handler放后面；不catch GraphInterrupt。resume_claim按interrupt_id存map并兼容旧单槽，确认参数只取checkpoint/payload；恢复前重读本地权限和检查定义指纹，撤权/变化拒绝旧确认并审计。取消进入engine denial、归还模型解释本次取消，不走handler。活动deadline在暂停前保存，恢复只扣执行时间。多次确认同request_key重放原结果，确认/取消竞争只接受第一份claim。
+- [x] **Step 4 — 跑绿及顺序恢复反例。** 上述命令加真实双暂停：先订单卡、恢复后工单卡、第二次恢复成功；断言两个interrupt_id不同、两个claim存在、remaining不增长。再测SQL已成功/回复断线后重放，tickets仍1；`tests/test_workflow_recovery.py tests/test_router_pending.py tests/test_router_resume.py tests/test_router_orders.py tests/test_router_refunds.py tests/test_context_tool_audit.py`回归PASS。
+- [x] **Step 5 — 记笔记并提交。** `feat: pause chat ticket calls for verified frontend confirmation`。
 
 ### Task 9: 工单预览前端（Vibe Coding例外）
 

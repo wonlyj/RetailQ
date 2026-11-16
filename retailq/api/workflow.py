@@ -4,7 +4,7 @@ from typing import Annotated
 from fastapi import APIRouter,Request,Depends
 from fastapi.sse import EventSourceResponse,ServerSentEvent
 from retailq.api.chat import get_chat_service
-from retailq.workflow.pending import ResumeOrderRequest
+from retailq.workflow.pending import ResumeOrderRequest,ResumeTicketRequest
 from retailq.workflow.service import PreparedWorkflowTurn
 
 router=APIRouter()
@@ -20,7 +20,7 @@ async def status(request:Request,conversation_id:int,turn_id:str,user_id:str):
     return await get_chat_service(request).turn_status(conversation_id,turn_id,user_id)
 
 
-async def prepare_resume(request:Request,conversation_id:int,turn_id:str,body:ResumeOrderRequest):
+async def prepare_resume(request:Request,conversation_id:int,turn_id:str,body:ResumeTicketRequest | ResumeOrderRequest):
     service=get_chat_service(request)
     turn=await service.prepare_resume(conversation_id,turn_id,body)
     try:yield turn

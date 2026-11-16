@@ -62,11 +62,12 @@ class WorkflowRepository:
     def save_pending(self,turn,user_id,pending,remaining_seconds):
         with self.database.sessions.begin() as session:
             row=self._turn(session,turn,user_id)
-            if row.final_message_id is not None or row.status not in ('active','waiting_order'):raise ServiceError('workflow_resume_conflict',409,'该轮无法继续选择订单。')
+            if row.final_message_id is not None or row.status not in ('active','waiting_order','waiting_ticket'):raise ServiceError('workflow_resume_conflict',409,'该轮无法继续确认。')
             prior=row.payload.get('pending',{})
             if prior.get('interrupt_id')==pending['interrupt_id']:
                 remaining_seconds=min(remaining_seconds,row.payload.get('remaining_active_seconds',remaining_seconds))
-            row.status='waiting_order';row.payload={**row.payload,'pending':pending,'remaining_active_seconds':remaining_seconds}
+            row.status='waiting_ticket' if pending.get('kind')=='ticket_preview' else 'waiting_order'
+            row.payload={**row.payload,'pending':pending,'remaining_active_seconds':remaining_seconds}
 
     @database_errors
     def cancel_pending(self,turn,user_id,interrupt_id):
@@ -81,14 +82,18 @@ class WorkflowRepository:
         with self.database.sessions.begin() as session:
             row=self._turn(session,turn,user_id)
             claim={'interrupt_id':interrupt_id,'request_key':request_key,'selection':selection}
-            prior=row.payload.get('resume_claim')
+            claims={**row.payload.get('resume_claims',{})}
+            legacy=row.payload.get('resume_claim')
+            if legacy:claims.setdefault(legacy['interrupt_id'],legacy)
+            prior=claims.get(interrupt_id)
             if prior is not None and prior!=claim:raise ServiceError('workflow_resume_conflict',409,'该选择请求已提交其他内容，请核查原结果。')
             if row.status in ('completed','limited','cancelled'):
                 if prior!=claim:raise ServiceError('workflow_resume_conflict',409,'该订单选择已经结束。')
                 return {'is_new':False,'completed':True}
-            if row.status not in ('active','waiting_order') or row.payload.get('pending',{}).get('interrupt_id')!=interrupt_id:
+            if row.status not in ('active','waiting_order','waiting_ticket') or row.payload.get('pending',{}).get('interrupt_id')!=interrupt_id:
                 raise ServiceError('workflow_resume_conflict',409,'该订单选择已过期。')
-            row.status='active';row.payload={**row.payload,'resume_claim':claim}
+            claims[interrupt_id]=claim
+            row.status='active';row.payload={**row.payload,'resume_claim':claim,'resume_claims':claims}
             return {'is_new':prior is None,'completed':False}
 
     @database_errors

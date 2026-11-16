@@ -137,12 +137,24 @@ class AgentSteps:
     async def execute(self,state):
         if time.monotonic()>=self.deadline:return self.limited(state)
         agent=self._agent(state);selection=AIMessage.model_validate(agent['pending_selection']);call=selection.tool_calls[0]
+        grant=None;denial=None
+        if self.repository is not None:
+            from retailq.workflow.ticket_steps import TicketSteps
+            tickets=TicketSteps(self.registry,self.repository,self.turn,deadline=self.deadline,emit=self.emit)
+            grant=await tickets.before_execute(state,call)
+            denial=tickets.denial_reason
+        if state.get('route') in ('core','other') and grant is None:
+            denial=denial or '当前流程不允许自动执行工具。'
         if self.repository is not None:await write_sql(self.repository.record_tool_request,self.turn,selection)
         self.registry.context.tool_call_id=call['id'];status={'tool_call_id':call['id'],'name':call['name']}
         self.emit(ChatEvent('tool_status',{**status,'status':'running'}))
         try:
             async with asyncio.timeout(max(0,self.deadline-time.monotonic())):
-                result=await self.registry.execute(call,denial_reason='当前流程不允许自动执行工具。' if state.get('route') in ('core','other') else None)
+                previous=await write_sql(self.repository.load_tool_outcome,self.turn,call['id']) if self.repository is not None else None
+                if previous is not None:
+                    from retailq.tools.runtime import ToolOutcome
+                    result=ToolOutcome(previous,'persisted')
+                else:result=await self.registry.execute(call,grant=grant,denial_reason=denial)
         except TimeoutError:return self.limited(state)
         if self.repository is not None:await write_sql(self.repository.record_tool_result,self.turn,call['id'],result.payload)
         prefix=f'turn:{self.turn.turn_id}' if self.turn else 'standalone'
@@ -150,7 +162,9 @@ class AgentSteps:
         message=ToolMessage(content=json.dumps(result.payload,ensure_ascii=False),tool_call_id=call['id'],name=call['name'],id=prefix+':result:'+call['id'])
         self.emit(ChatEvent('tool_status',{**status,'status':'completed' if result.payload['ok'] else 'failed'}))
         agent['step']+=1;agent['pending_selection']=None
-        return {'agent':agent,'messages':[selection,message],'status':'decide'}
+        terminal_ticket=call['name']=='create_ticket' and result.payload.get('error',{}).get('code')!='invalid_arguments'
+        return {'agent':agent,'messages':[selection,message],'status':'answer' if terminal_ticket else 'decide',
+                **({'actions':[]} if terminal_ticket else {})}
 
     async def answer(self,state):
         instruction=final_instruction(state)
@@ -167,6 +181,15 @@ class AgentSteps:
                         if chunk.usage is not None:usage=chunk.usage
         ledger.settle(reservation,usage);agent['usage']=ledger.snapshot()
         if not text or finish not in ('stop','length'):raise ServiceError('incomplete_upstream_stream',502,'模型回复未完整结束，请重试。')
+        if finish=='stop':
+            for receipt in reversed(current_turn_messages(state)):
+                if receipt.type!='tool' or receipt.name!='create_ticket':continue
+                payload=json.loads(receipt.content)
+                number=payload.get('data',{}).get('ticket_no') if payload.get('ok') else None
+                if isinstance(number,str) and number not in ''.join(text):
+                    suffix='\n工单号：'+number
+                    text.append(suffix);self.emit(ChatEvent('token',{'text':suffix}))
+                break
         return {'agent':agent,'answer':''.join(text),'finish_reason':finish,'status':'completed' if finish=='stop' else 'interrupted',
                 'actions':state.get('actions',[]) if finish=='stop' else []}
 

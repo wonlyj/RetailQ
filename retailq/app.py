@@ -16,6 +16,7 @@ from retailq.api.sources import router as sources_router
 from retailq.api.actions import router as actions_router
 from retailq.api.conversations import router as conversations_router
 from retailq.api.feedback import router as feedback_router
+from retailq.api.flywheel import router as flywheel_router
 from retailq.conversation_context.queries import ConversationQueries
 from retailq.workflow.actions import TicketActionService
 from retailq.api.knowledge_access import require_console_local
@@ -30,6 +31,7 @@ from retailq.config import Settings
 from retailq.context import prepare_extraction
 from retailq.errors import ServiceError
 from retailq.flywheel.feedback import FeedbackRepository
+from retailq.flywheel.review import ReviewPublisher
 from retailq.gateway import ModelGateway, OpenAIModelGateway
 from retailq.schemas import AfterSalesResult, ExtractRequest
 from retailq.knowledge.runtime import KnowledgeRuntime
@@ -83,6 +85,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     if knowledge.can_prepare_review:
                         scheduler=DailyKnowledgeScheduler(knowledge,jobs=jobs)
             application.state.knowledge_runtime=knowledge
+            application.state.flywheel_reviews = ReviewPublisher(database, knowledge) if database and settings.flywheel_enabled else None
             application.state.knowledge_scheduler=scheduler
             application.state.review_jobs=jobs
             if database and gateway:
@@ -145,6 +148,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(actions_router)
     application.include_router(conversations_router)
     application.include_router(feedback_router)
+    application.include_router(flywheel_router)
     application.include_router(workflow_router)
     web_directory = Path(__file__).parent / "web"
     application.mount("/assets", StaticFiles(directory=web_directory), name="chat-assets")

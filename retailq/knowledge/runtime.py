@@ -135,7 +135,10 @@ class KnowledgeRuntime:
                 query_gateway=QueryGateway(settings) if settings.is_ready else None
                 if query_gateway is not None:stack.callback(query_gateway.close)
                 instance=cls(service,owner,settings=settings,embedding=embedding,vectors=vectors,gateway=gateway,coordinator=coordinator)
-                importer=CorpusImporter(repository,corpus,budget,approval_resolver=ReviewApprovalResolver(instance.review_store,instance.review_repository),
+                from retailq.flywheel.review import FlywheelApprovalStore
+                flywheel_approvals = FlywheelApprovalStore(database, instance.review_store)
+                importer=CorpusImporter(repository,corpus,budget,approval_resolver=ReviewApprovalResolver(
+                                        instance.review_store,instance.review_repository,extra_approvals=flywheel_approvals.approved_ids),
                                         collection_prefix=settings.milvus_collection_prefix)
                 builder=IndexBuilder(repository,corpus,importer,coordinator,embedding,
                     lambda name:MilvusKnowledgeStore(settings.milvus_uri,identity,collection=name))

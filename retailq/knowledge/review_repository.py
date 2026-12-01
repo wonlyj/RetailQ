@@ -24,6 +24,15 @@ def paginate(items, offset, limit):
     return Page(items=tuple(items[offset:offset + limit]), total=len(items), offset=offset, limit=limit)
 
 
+def insert_approved_faq(session, draft: ChunkDraft) -> KnowledgeChunk:
+    row = KnowledgeChunk(**asdict(draft), vectorize_status='pending')
+    session.add(row)
+    session.flush()
+    if not 1 <= row.id <= 2**63 - 1:
+        raise review_error(message='知识ID超过向量库支持范围。')
+    return row
+
+
 class ReviewRepository:
     def __init__(self, knowledge: KnowledgeRepository):
         self.knowledge = knowledge
@@ -142,11 +151,7 @@ class ReviewRepository:
                 else:
                     draft = ChunkDraft(normalize_category(decision.category), '\n'.join(group.questions),
                                        group.answer, None, 'faq')
-                    target = KnowledgeChunk(**asdict(draft), vectorize_status='pending')
-                    session.add(target)
-                    session.flush()
-                    if not 1 <= target.id <= 2**63 - 1:
-                        raise review_error(message='知识ID超过向量库支持范围。')
+                    target = insert_approved_faq(session, draft)
                 fingerprint = content_fingerprint(record(target).draft)
             elif decision.category is not None:
                 raise review_error(message='拒绝操作不能提交分类。')

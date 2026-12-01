@@ -111,8 +111,9 @@ def _locate(document: SourceDocument, draft) -> tuple[int, int]:
 
 class ReviewApprovalResolver:
     """Resolve only audited approvals whose SQL application is still intact."""
-    def __init__(self, store, repository):
+    def __init__(self, store, repository, *, extra_approvals=None):
         self.store, self.repository = store, repository
+        self.extra_approvals = extra_approvals
 
     def __call__(self):
         from retailq.knowledge.review_contracts import AuditFault
@@ -129,6 +130,8 @@ class ReviewApprovalResolver:
                 if self.repository.inspect_application(group) != 'committed':
                     raise corpus_error('审核记录与数据库回执不一致。')
                 approved.add(group.application.prepared.chunk_id)
+        if self.extra_approvals is not None:
+            approved.update(self.extra_approvals())
         return tuple(sorted(approved))
 
 

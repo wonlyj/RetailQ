@@ -61,6 +61,8 @@ class RAGRepository:
             assistant = Message(conversation_id=conversation_id, role='assistant', content=answer)
             session.add(assistant); session.flush()
             pool = self._add_pool(session, conversation_id, user.content, source, reason) if source else None
+            if pool is not None and 'retrieved_chunks' in receipt:
+                pool.retrieved_chunks = receipt['retrieved_chunks']
             receipt['rag_finalization'] = {'assistant_message_id': assistant.id, 'low_confidence_question_id': pool.id if pool else None}
             tool.content = json.dumps(receipt, ensure_ascii=False, separators=(',', ':'))
             return assistant.id

@@ -15,6 +15,7 @@ from retailq.api.knowledge import router as knowledge_router
 from retailq.api.sources import router as sources_router
 from retailq.api.actions import router as actions_router
 from retailq.api.conversations import router as conversations_router
+from retailq.api.feedback import router as feedback_router
 from retailq.conversation_context.queries import ConversationQueries
 from retailq.workflow.actions import TicketActionService
 from retailq.api.knowledge_access import require_console_local
@@ -28,6 +29,7 @@ from retailq.coordination import Coordinator
 from retailq.config import Settings
 from retailq.context import prepare_extraction
 from retailq.errors import ServiceError
+from retailq.flywheel.feedback import FeedbackRepository
 from retailq.gateway import ModelGateway, OpenAIModelGateway
 from retailq.schemas import AfterSalesResult, ExtractRequest
 from retailq.knowledge.runtime import KnowledgeRuntime
@@ -65,6 +67,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             tool_system=ToolSystem(settings,audit=ToolAuditWriter(database,timeout_seconds=settings.tool_audit_timeout_seconds) if database else None)
             application.state.tool_system=tool_system
             application.state.conversation_queries=ConversationQueries(database) if database else None
+            application.state.feedback_repository = FeedbackRepository(database) if database and settings.flywheel_enabled else None
             application.state.workflow_repository=WorkflowRepository(database) if database else None
             if database is not None and settings.is_knowledge_configured:
                 try:
@@ -141,6 +144,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(sources_router)
     application.include_router(actions_router)
     application.include_router(conversations_router)
+    application.include_router(feedback_router)
     application.include_router(workflow_router)
     web_directory = Path(__file__).parent / "web"
     application.mount("/assets", StaticFiles(directory=web_directory), name="chat-assets")

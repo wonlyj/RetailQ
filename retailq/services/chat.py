@@ -11,6 +11,7 @@ from langchain_core.utils.function_calling import convert_to_openai_tool
 
 from retailq.context import PreparedChat, history_turns, prepare_tool_answer, prepare_tool_chat
 from retailq.errors import ServiceError
+from retailq.flywheel.evidence import freeze_retrieved_chunks
 from retailq.gateway import public_error, unsupported
 from retailq.schemas import ChatRequest
 from retailq.tools.runtime import ToolContext, ToolRegistry, build_registry
@@ -148,7 +149,10 @@ class ChatService:
             if finish_reason not in ('stop','length'):
                 raise ServiceError('unsupported_finish_reason',502,'模型回复异常结束，请重试或核查模型服务。')
             if finish_reason == 'stop':
-                await self._write(self.repository.append_message,turn.conversation_id,turn.user_id,'assistant',''.join(text))
+                message_id = await self._write(self.repository.append_message,turn.conversation_id,turn.user_id,'assistant',''.join(text))
+                if self.settings.flywheel_enabled:
+                    yield ChatEvent('done', {'finish_reason': finish_reason, 'message_id': str(message_id)})
+                    return
             yield ChatEvent('done',{'finish_reason':finish_reason})
         except Exception as exc:
             error = public_error(exc)
@@ -166,6 +170,8 @@ class ChatService:
             prompt = (Path(__file__).resolve().parents[1] / 'prompts' / 'rag_answer.txt').read_text(encoding='utf-8')
             bundle = prepare_bundle(result, system_prompt=prompt, input_budget=self.settings.input_budget)
         receipt = rag_tool_receipt(outcome.payload,bundle)
+        if self.settings.flywheel_enabled:
+            receipt['retrieved_chunks'] = freeze_retrieved_chunks(result)
         content = json.dumps(receipt,ensure_ascii=False)
         await self._write(self.repository.append_message,turn.conversation_id,turn.user_id,'tool',content,None,call['id'])
         yield ChatEvent('tool_status',{'tool_call_id':call['id'],'name':call['name'],'status':'completed'})
@@ -186,7 +192,10 @@ class ChatService:
             yield ChatEvent('sources',{'message_id':str(message_id), 'tool_call_id':call['id'],
                                        'citations':[public_citation(asdict(c)).model_dump() for c in bundle.citations]})
         yield ChatEvent('token',{'text':answer})
-        yield ChatEvent('done',{'finish_reason':'stop'})
+        done = {'finish_reason':'stop'}
+        if self.settings.flywheel_enabled:
+            done['message_id'] = str(message_id)
+        yield ChatEvent('done', done)
 
     async def release(self, turn: PreparedTurn):
         if turn.released:

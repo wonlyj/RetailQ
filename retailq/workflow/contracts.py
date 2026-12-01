@@ -73,6 +73,7 @@ class WorkflowState(TypedDict, total=False):
     router_version: int
     route: str
     evidence: dict | None
+    retrieved_chunks: list[dict] | None
     gate: dict | None
     agent: dict
     answer: str

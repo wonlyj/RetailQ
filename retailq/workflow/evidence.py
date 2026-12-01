@@ -12,6 +12,7 @@ from langchain_core.messages import HumanMessage,SystemMessage
 from langchain_core.utils.function_calling import convert_to_openai_tool
 from retailq.context import estimate_tokens,require_budget
 from retailq.errors import ServiceError
+from retailq.flywheel.evidence import freeze_retrieved_chunks
 from retailq.knowledge.answer import prepare_bundle
 from retailq.knowledge.contracts import ChunkDraft
 from retailq.knowledge.retrieval_contracts import EvidenceChunk
@@ -58,6 +59,12 @@ class EvidenceSteps:
         tools=build_registry(None,ToolContext(0,'schema'),settings).tools
         self.schema_cost=len(json.dumps([convert_to_openai_tool(t) for t in tools if t.name in READ_TOOLS],ensure_ascii=False).encode('utf-8'))
 
+    def _freeze(self, result):
+        patch = {'evidence': {'raw': freeze_result(result)}}
+        if self.settings.flywheel_enabled:
+            patch['retrieved_chunks'] = freeze_retrieved_chunks(result)
+        return patch
+
     async def retrieve(self,state):
         if self.retriever is None: raise ServiceError('knowledge_not_configured',503,'知识查询服务未配置或未就绪。')
         deadline=min(time.monotonic()+self.settings.knowledge_query_timeout_seconds,
@@ -78,7 +85,7 @@ class EvidenceSteps:
         result=await asyncio.wait_for(asyncio.shield(task),max(0,deadline-time.monotonic()))
         ledger.settle(reservation,None)
         agent['usage']=ledger.snapshot()
-        return {'agent':agent,'evidence':{'raw':freeze_result(result)}}
+        return {'agent':agent, **self._freeze(result)}
 
     async def retrieve_policy(self,state):
         if self.policy_retriever is None:raise ServiceError('knowledge_not_configured',503,'政策检索未就绪。')
@@ -87,7 +94,7 @@ class EvidenceSteps:
             queries=tuple(state['queries']),mode=state['policy_mode'],deadline=deadline))
         self.pending.add(task);task.add_done_callback(self.pending.discard)
         result=await asyncio.wait_for(asyncio.shield(task),max(0,deadline-time.monotonic()))
-        return {'evidence':{'raw':freeze_result(result)}}
+        return self._freeze(result)
 
     async def gate(self,state):
         if self.policy is None and not state.get('policy_mode'): raise ServiceError('rag_policy_unavailable',503,'知识置信度配置不可用。')

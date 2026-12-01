@@ -163,7 +163,7 @@ class WorkflowRuntime:
             'static_prefix_tokens':static_cost,'tool_schema_tokens':turn.agent.schema_cost,
             'tool_capabilities':[{'name':tool.name,'description':tool.description} for tool in turn.agent.tools],
             'ticket_request':asdict(request) if request else None,'event_ids':[], 'intent':'','route':'',
-            'evidence':{},'gate':None,'agent':{},'answer':'','finish_reason':None,'actions':[],
+            'evidence':{},'retrieved_chunks':None,'gate':None,'agent':{},'answer':'','finish_reason':None,'actions':[],
             'final_message_id':None,'trace':[],'status':'active','router_version':6,'confidence':0,
             'preprocess_calls':{},'query_plan':{},'queries':[],'policy_mode':None,'order_id':None,
             'order_options':[],'order_snapshot':{},'order_selection':None,'remaining_active_seconds':self.settings.workflow_turn_timeout_seconds}

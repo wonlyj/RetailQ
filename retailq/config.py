@@ -66,6 +66,7 @@ class Settings(BaseSettings):
     rerank_model: Literal['BAAI/bge-reranker-v2-m3'] = 'BAAI/bge-reranker-v2-m3'
     rerank_timeout_seconds: float = Field(default=20, gt=0, le=120)
     rag_confidence_path: str = 'artifacts/knowledge/rag-confidence.json'
+    flywheel_enabled: bool = False
     knowledge_schedule_enabled: bool = False
     knowledge_data_dir: str = 'artifacts/knowledge'
     knowledge_top_k: int = Field(default=5,ge=1,le=20, validation_alias=AliasChoices('RERANK_TOP_K', 'KNOWLEDGE_TOP_K'))

@@ -254,6 +254,8 @@ class WorkflowRepository:
                     user=session.get(Message,turn.user_message_id)
                     pool=LowConfidenceQuestion(conversation_id=turn.conversation_id,raw_question=user.content,
                                                source='retrieval_low_conf',reason=gate.get('reason') or '检索证据不足')
+                    if state.get('retrieved_chunks') is not None:
+                        pool.retrieved_chunks=state['retrieved_chunks']
                     session.add(pool);session.flush();pool_id=pool.id
                 self._create_actions(session,row,message_id,actions,state)
                 row.final_message_id=message_id;row.status=final['status']
@@ -261,6 +263,9 @@ class WorkflowRepository:
                              'usage':state.get('agent',{}).get('usage'), 'trace':state.get('trace',[]),
                              'intent':state.get('intent'),'route':state.get('route')}
                 row.payload={**row.payload,'router_audit':{k:state.get(k) for k in ('resolved_question','confidence','query_plan','queries','order_id','order_snapshot','policy_mode','preprocess_calls')}}
+                if state.get('retrieved_chunks') is not None or (
+                        'retrieved_chunks' in state and state.get('route') in ('business','smalltalk','complaint','other')):
+                    row.payload={**row.payload,'retrieved_chunks':state['retrieved_chunks']}
             saved=session.scalars(select(WorkflowAction).where(WorkflowAction.turn_id==row.turn_id).order_by(WorkflowAction.created_at,WorkflowAction.action_id)).all()
             return FinalizedTurn(row.turn_id,message_id,'wf_'+row.turn_id if final['evidence'] else None,
                                  tuple(action_view(a,row.payload.get('ticket_bindings',{}).get(a.action_id)) for a in saved))

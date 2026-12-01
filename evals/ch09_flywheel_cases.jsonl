@@ -1,0 +1,8 @@
+{"id":"F01","kind":"normalize","question":"我的积分啥时候会作废呀？","retrieved_chunks":[],"required_terms":["积分"],"answer_terms":["待人工核对"]}
+{"id":"F02","kind":"normalize","question":"麻烦问下，MH-LP100断电的时候也能正常工作不？","retrieved_chunks":[],"required_terms":["MH-LP100","断电"],"answer_terms":["待人工核对"]}
+{"id":"F03","kind":"normalize","question":"一单满99是不是免基础运费？","retrieved_chunks":[{"text":"演示规则：订单商品金额满99元免基础运费。","score":0.91}],"required_terms":["99","运费"],"answer_terms":["99","运费"]}
+{"id":"F04","kind":"match","question":"购物积分在什么时候到期？","pending":[{"review_id":20,"question":"积分有效期是多久？"}],"expected":20}
+{"id":"F05","kind":"match","question":"MH-LP100适用的猫体重范围是多少？","pending":[{"review_id":21,"question":"MH-LP200适用的猫体重范围是多少？"}],"expected":null}
+{"id":"F06","kind":"match","question":"未拆封商品能否退货？","pending":[{"review_id":23,"question":"已拆封商品能否退货？"}],"expected":null}
+{"id":"F07","kind":"match","question":"退款期限从签收时开始计算吗？","pending":[{"review_id":24,"question":"退款期限从付款时开始计算吗？"}],"expected":null}
+{"id":"F08","kind":"match","question":"积分什么时候失效？","pending":[{"review_id":25,"question":"积分有效期是多久？"},{"review_id":26,"question":"积分什么时候到期？"}],"expected":25}

@@ -206,6 +206,21 @@ class CorpusStore:
         except (OSError, ValueError, TypeError, KeyError):
             raise corpus_error() from None
 
+    def published_snapshot(self, corpus_hash: str) -> CorpusSnapshot | None:
+        for path in sorted(self._path('builds').glob('*.json')):
+            plan = self.get_plan(path.stem)
+            if plan.phase != 'published':
+                continue
+            generation = plan.previous_generation + 1
+            content = {'generation': generation, 'plan': asdict(plan)}
+            digest = sha256(json.dumps(content, ensure_ascii=False, sort_keys=True,
+                                       separators=(',', ':')).encode('utf-8')).hexdigest()
+            if digest == corpus_hash:
+                return CorpusSnapshot(generation, plan.collection, plan.identity_hash, plan.sources,
+                                      plan.active_ids, plan.retired_ids, plan.fingerprints, digest,
+                                      plan.approved_ids, plan.build_id)
+        return None
+
     def publish(self, build_id: str, *, expected_generation: int) -> CorpusSnapshot:
         from dataclasses import replace
         with self.coordinator.short_lock('audit'):

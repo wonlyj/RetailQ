@@ -211,6 +211,9 @@ class KnowledgeRuntime:
                 deadline=min(deadline,time.monotonic()+self.settings.knowledge_query_timeout_seconds)
                 if time.monotonic()>=deadline:raise ServiceError('knowledge_query_timeout',504,'政策查询已超时。')
                 snapshot=self.corpus.active()
+                if self.settings.flywheel_enabled:
+                    from retailq.flywheel.confidence import resolve_policy_snapshot
+                    snapshot = resolve_policy_snapshot(self.settings, self.corpus, snapshot, mode)
                 reranker=Reranker(self.settings.rerank_base_url,self.settings.effective_rerank_key,
                     proxy=self.settings.rerank_proxy.get_secret_value(),timeout_seconds=self.settings.rerank_timeout_seconds)
                 try:

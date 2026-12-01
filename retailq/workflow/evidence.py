@@ -12,6 +12,7 @@ from langchain_core.messages import HumanMessage,SystemMessage
 from langchain_core.utils.function_calling import convert_to_openai_tool
 from retailq.context import estimate_tokens,require_budget
 from retailq.errors import ServiceError
+from retailq.flywheel.confidence import EvidenceConfidencePolicy, confidence_runtime_identity
 from retailq.flywheel.evidence import freeze_retrieved_chunks
 from retailq.knowledge.answer import prepare_bundle
 from retailq.knowledge.contracts import ChunkDraft
@@ -63,6 +64,8 @@ class EvidenceSteps:
         patch = {'evidence': {'raw': freeze_result(result)}}
         if self.settings.flywheel_enabled:
             patch['retrieved_chunks'] = freeze_retrieved_chunks(result)
+            if result.strategy == 'hybrid_rerank':
+                patch['evidence']['raw']['confidence_identity'] = confidence_runtime_identity(self.settings, result.snapshot)
         return patch
 
     async def retrieve(self,state):
@@ -97,14 +100,27 @@ class EvidenceSteps:
         return self._freeze(result)
 
     async def gate(self,state):
-        if self.policy is None and not state.get('policy_mode'): raise ServiceError('rag_policy_unavailable',503,'知识置信度配置不可用。')
-        result=thaw_result(state['evidence']['raw'])
+        if self.policy is None and not state.get('policy_mode') and not self.settings.flywheel_enabled:
+            raise ServiceError('rag_policy_unavailable',503,'知识置信度配置不可用。')
+        raw = state['evidence']['raw']
+        result=thaw_result(raw)
         from retailq.knowledge.policy import DynamicConfidencePolicy,freeze_evaluation_policy
         policy_hash=None
+        confidence = None
         if state.get('policy_mode'):
             from retailq.knowledge.workflow_policy import freeze_workflow_policy
             frozen,policy_hash=freeze_workflow_policy(self.settings,result.snapshot,state['policy_mode'])
             allowed=frozen.allows(result)
+        elif self.settings.flywheel_enabled:
+            path = Path(self.settings.flywheel_confidence_path)
+            if not path.is_absolute():
+                path = Path(__file__).resolve().parents[2] / path
+            identity = raw.get('confidence_identity')
+            if not identity:
+                raise ServiceError('rag_policy_unavailable', 503, '本轮缺少第 9 章校准版本，请重新提问。')
+            policy = EvidenceConfidencePolicy.load(path, runtime_identity=identity)
+            confidence = asdict(policy.evaluate(result))
+            allowed, policy_hash = confidence['allowed'], confidence['policy_hash']
         elif isinstance(self.policy,DynamicConfidencePolicy):
             frozen,policy_hash=freeze_evaluation_policy(self.policy.settings,result.snapshot)
             allowed=frozen.allows(result)
@@ -113,6 +129,9 @@ class EvidenceSteps:
               'strategy':result.strategy,'top_score':result.candidates[0].score if result.candidates else None,
               'rerank_query':result.understanding.normalized_query,
               'policy_hash':policy_hash}
+        if confidence is not None:
+            gate.update(evidence_confidence=confidence['score'], threshold=confidence['threshold'],
+                        effective_count=confidence['effective_count'], margin=confidence['margin'])
         if not allowed:
             return {'gate':gate,'evidence':{},'answer':LOW_CONFIDENCE_REPLY,'actions':[],
                     'status':'fallback','finish_reason':'stop'}

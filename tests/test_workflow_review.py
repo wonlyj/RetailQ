@@ -2,6 +2,7 @@ import asyncio
 import time
 from threading import Event
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from langchain_core.messages import AIMessage,HumanMessage
@@ -72,6 +73,7 @@ async def test_cancelled_agent_sql_does_not_finish_before_its_thread(blocked):
             if kind==blocked:
                 entered.set();assert finish.wait(5)
         def record_tool_request(self,*args):self.write('request')
+        def load_tool_outcome(self,*args):return None
         def record_tool_result(self,*args):self.write('receipt')
     settings=Settings(_env_file=None)
     steps=AgentSteps(None,build_registry(None,ToolContext(1,'alice'),settings),settings,lambda e:None,repository=Repository())
@@ -79,7 +81,10 @@ async def test_cancelled_agent_sql_does_not_finish_before_its_thread(blocked):
     task=asyncio.create_task(steps.execute({'messages':[HumanMessage(content='订单1001')],
         'agent':{'pending_selection':selection.model_dump()}}))
     try:
-        assert await asyncio.to_thread(entered.wait,2)
+        reached = await asyncio.to_thread(entered.wait, 2)
+        if not reached and task.done():
+            task.result()
+        assert reached
         task.cancel();await asyncio.sleep(.04)
         assert not task.done()
     finally:
@@ -90,6 +95,7 @@ async def test_cancelled_agent_sql_does_not_finish_before_its_thread(blocked):
 async def test_cancel_during_new_turn_commit_keeps_ref_for_terminal_cleanup():
     from retailq.config import Settings
     from retailq.schemas import ChatRequest
+    from retailq.tools.runtime import build_registry
     from retailq.workflow.contracts import TurnRef
     from retailq.workflow.service import WorkflowChatService
     entered,finish=Event(),Event();terminal=[]
@@ -102,10 +108,15 @@ async def test_cancel_during_new_turn_commit_keeps_ref_for_terminal_cleanup():
         settings=Settings(_env_file=None),coordinator=None)
     from retailq.conversation_context.tokens import TokenEstimator
     runtime.context=SimpleNamespace(estimator=TokenEstimator(runtime.settings))
+    snapshot = build_registry(None, None, runtime.settings).snapshot
+    runtime.tool_system = SimpleNamespace(discover=AsyncMock(return_value=snapshot), audit=None)
     service=WorkflowChatService(runtime)
     task=asyncio.create_task(service.prepare(ChatRequest(user_id='alice',message='hello')))
     try:
-        assert await asyncio.to_thread(entered.wait,2)
+        reached = await asyncio.to_thread(entered.wait, 2)
+        if not reached and task.done():
+            task.result()
+        assert reached
         task.cancel();await asyncio.sleep(.02);finish.set()
         with pytest.raises(asyncio.CancelledError):await task
         assert terminal==[('e'*32,'interrupted')]
@@ -161,18 +172,27 @@ async def test_long_history_drops_old_turns_for_current_stage_and_evidence(knowl
 
 @pytest.mark.anyio
 async def test_bare_agent_tool_is_bounded_by_remaining_turn_deadline():
+    from langchain_core.tools import tool
     from retailq.config import Settings
+    from retailq.tools.runtime import ToolRegistry
     from retailq.workflow.agent import AgentSteps
-    class Registry:
-        tools=[];context=SimpleNamespace()
-        async def execute(self,call):
-            await asyncio.sleep(.15)
-            return SimpleNamespace(payload={'ok':True,'data':{}},persistence='none')
+    settings = Settings(_env_file=None)
+    registry = ToolRegistry(settings)
+    entered = asyncio.Event()
+
+    @tool
+    async def query_order(order_id: str):
+        """Simulate a query longer than the remaining turn budget."""
+        entered.set()
+        await asyncio.sleep(.5)
+        return {'order_id':order_id}
+
+    registry.register(query_order, retry_safe=False)
     selection=AIMessage(content='',tool_calls=[{'id':'deadline','name':'query_order','args':{'order_id':'1001'}}])
-    steps=AgentSteps(None,Registry(),Settings(_env_file=None),lambda e:None,deadline=time.monotonic()+.02)
+    steps=AgentSteps(None,registry,settings,lambda e:None,deadline=time.monotonic()+.08)
     start=time.monotonic()
     result=await steps.execute({'messages':[],'agent':{'pending_selection':selection.model_dump()}})
-    assert result['status']=='limited' and time.monotonic()-start<.12
+    assert entered.is_set() and result['status']=='limited' and time.monotonic()-start<.3
 
 
 def test_expired_turn_cannot_start_normalization_after_slow_snapshot():

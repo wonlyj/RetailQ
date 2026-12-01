@@ -5,6 +5,7 @@ from langchain_core.messages import HumanMessage, ToolMessage
 
 from retailq.errors import ServiceError
 from retailq.gateway import OpenAIModelGateway
+from retailq.tools.mcp import ToolSystem
 from retailq.tools.runtime import ToolContext, build_registry
 from tests.support.servers import run_server
 from tests.support.tool_upstream import ControlledToolUpstream, wire_call
@@ -17,8 +18,10 @@ async def test_select_then_final_wire_contract():
     upstream = ControlledToolUpstream()
     with run_server(upstream.app) as url:
         gateway = OpenAIModelGateway(settings_for(url))
-        tools = build_registry(Mock(),ToolContext(1,'alice'),gateway.settings).tools
         try:
+            context = ToolContext(1, 'alice')
+            snapshot = await ToolSystem(gateway.settings).discover(context)
+            tools = build_registry(Mock(), context, gateway.settings, snapshot=snapshot).tools
             messages = [HumanMessage('订单1001物流')]
             selection = await gateway.select_tool(messages,tools)
             assert selection.tool_calls[0]['args'] == {'order_id':'1001'}
@@ -27,7 +30,12 @@ async def test_select_then_final_wire_contract():
             assert len([c for c in chunks if c.text]) == 2
             first, final = [r[0] for r in upstream.requests]
             assert first['stream'] is False and first['parallel_tool_calls'] is False
-            assert first['tool_choice'] == 'auto' and len(first['tools']) == 5
+            assert first['tool_choice'] == 'auto'
+            assert {tool['function']['name'] for tool in first['tools']} == {
+                'query_order', 'query_product', 'query_faq', 'create_ticket',
+                'query_logistics', 'query_warranty', 'query_return_progress',
+            }
+            assert {entry.key.source for entry in snapshot.definitions if entry.key.name == 'query_logistics'} == {'mcp'}
             assert 'tools' not in final and 'tool_choice' not in final
             assert final['messages'][-1]['tool_call_id'] == 'call_1'
             assert final['messages'][-2]['tool_calls'][0]['id'] == 'call_1'

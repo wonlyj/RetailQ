@@ -177,24 +177,38 @@ async def test_decision_and_final_answer_are_explicitly_separate_model_phases():
 
 
 async def test_oversize_tool_result_is_bounded_while_original_pair_is_retained():
+    from dataclasses import replace
     from langchain_core.tools import tool
+    from retailq.tools.catalog import ToolCatalog
+    from retailq.tools.mcp import ToolSystem
     from retailq.tools.schemas import OrderInput
     from retailq.workflow.agent import AgentSteps,run_bare_agent
+
+    large_text = 'x' * 10000
+
     @tool(args_schema=OrderInput)
     async def query_order(order_id: str) -> dict:
         """Controlled oversized business response."""
-        return {'order_id':order_id,'text':'x'*20000}
+        return {'order_id':order_id,'text':large_text}
+
     peer = WorkflowUpstream('two')
     with run_server(peer.app) as url:
         settings = Settings(_env_file=None,openai_base_url=url,openai_api_key='test',openai_model='test')
-        registry = build_registry(None,ToolContext(1,'alice'),settings)
-        registry._tools['query_order'] = query_order, True
+        context = ToolContext(1, 'alice')
+        snapshot = await ToolSystem(settings).discover(context)
+        catalog = ToolCatalog()
+        for definition in snapshot.definitions:
+            if definition.key.name == 'query_order':
+                definition = replace(definition, bind=lambda repository, context: query_order)
+            catalog.register(definition)
+        registry = build_registry(None, context, settings, snapshot=catalog.snapshot())
         gateway = OpenAIModelGateway(settings)
         try:
             state = await run_bare_agent({'messages':[HumanMessage(content='订单1001')], 'raw_question':'订单1001'},
                 AgentSteps(gateway,registry,settings,lambda event: None))
             assert state['status']=='completed' and len(peer.requests)==4
-            original=next(m for m in state['messages'] if m.type=='tool' and len(m.content)>20000)
+            original=next(m for m in state['messages'] if m.type=='tool' and m.name=='query_order')
+            assert large_text in original.content
             assert original.tool_call_id in {c['id'] for m in state['messages'] if m.type=='ai' for c in m.tool_calls}
             bounded=next(m for m in peer.requests[1]['messages'] if m['role']=='tool')
             assert 'truncated' in bounded['content'] and len(bounded['content'])<2000

@@ -113,16 +113,18 @@ def test_tool_failures_and_no_tool_contract(test_database, monkeypatch, case):
         response = client.post('/api/chat/stream',json={'message':'物流1001','user_id':'alice'})
         events = parse_sse(response.text)
         assert response.status_code == 200
-        if case in ['multiple','unknown','eof','second_tool','final_commit']:
+        if case in ['multiple','eof','second_tool','final_commit']:
             assert events[-1][0] == 'error'
             assert not any(e[0]=='done' for e in events)
         else:
             assert events[-1] == ('done',{'finish_reason':'length' if case=='length' else 'stop'})
-        if case == 'invalid':
+        if case in ('invalid','unknown'):
             status = [d for e,d in events if e=='tool_status'][-1]
             assert status['status'] == 'failed'
             receipt=next(m for m in reversed(upstream.requests[-1][0]['messages']) if m['role']=='tool')
-            assert json.loads(receipt['content'])['ok'] is False
+            payload = json.loads(receipt['content'])
+            assert payload['ok'] is False
+            assert payload['error']['code'] == ('invalid_arguments' if case == 'invalid' else 'unknown_tool')
         if case == 'no_tool':
             assert not any(e[0]=='tool_status' for e in events)
             assert len(upstream.requests)==4

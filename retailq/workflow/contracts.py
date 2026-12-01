@@ -74,6 +74,8 @@ class WorkflowState(TypedDict, total=False):
     route: str
     evidence: dict | None
     retrieved_chunks: list[dict] | None
+    knowledge_bundle: dict | None
+    knowledge_refusal_reason: str | None
     gate: dict | None
     agent: dict
     answer: str

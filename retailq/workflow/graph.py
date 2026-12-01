@@ -51,7 +51,8 @@ def build_graph(agent,classifier,evidence,repository,checkpointer,*,query_steps=
         return {'status':'cancelled'}
     async def answer(state):
         patch=await agent.answer(state)
-        if state.get('evidence',{}).get('citations') and patch['status']=='completed':
+        if (state.get('evidence',{}).get('citations') and patch['status']=='completed'
+                and not patch.get('knowledge_refusal_reason')):
             validate_answer_references(patch['answer'],tuple(CitationRecord.model_validate(c) for c in state['evidence']['citations']))
         return patch
     async def complaint(state):

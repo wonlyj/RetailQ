@@ -9,7 +9,8 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
 from retailq.errors import ServiceError
-from retailq.knowledge.answer import RAGDecision, validate_decision
+from retailq.knowledge.answer import EvidenceBundle, RAGDecision, validate_decision
+from retailq.workflow.contracts import UsageCharge, usage_charge
 
 
 def _unique_object(pairs):
@@ -35,12 +36,16 @@ class OpenAIRAGGateway:
         await self.http_async.aclose()
         self.http.close()
 
-    async def answer(self, bundle):
+    async def answer(self, bundle: EvidenceBundle) -> RAGDecision:
+        decision, _ = await self.answer_with_usage(bundle, max_tokens=self.settings.max_output_tokens)
+        return decision
+
+    async def answer_with_usage(self, bundle: EvidenceBundle, *, max_tokens: int) -> tuple[RAGDecision, UsageCharge | None]:
         try:
             with warnings.catch_warnings():
                 warnings.filterwarnings('error', message='(?s).*Overriding to method=', category=UserWarning)
                 structured = self.model.with_structured_output(RAGDecision, method=self.settings.structured_output_method,
-                                                               include_raw=True)
+                                                               include_raw=True, max_tokens=max_tokens)
             messages = [(SystemMessage if role == 'system' else HumanMessage)(content=content)
                         for role, content in bundle.messages]
             async with asyncio.timeout(self.settings.model_timeout_seconds):
@@ -54,7 +59,7 @@ class OpenAIRAGGateway:
             if strict != parsed:
                 raise ValueError('response differs from parsed output')
             validate_decision(strict, bundle)
-            return strict
+            return strict, usage_charge(raw.usage_metadata)
         except ServiceError:
             raise
         except openai.APITimeoutError:

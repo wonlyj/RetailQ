@@ -4,6 +4,7 @@ from contextlib import aclosing
 import json
 import time
 from datetime import date
+from types import SimpleNamespace
 
 from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 from langchain_core.utils.function_calling import convert_to_openai_tool
@@ -16,6 +17,7 @@ from retailq.conversation_context.logging import invocation_scope
 from pathlib import Path
 from langgraph.graph.message import add_messages
 from retailq.errors import ServiceError
+from retailq.knowledge.answer import EvidenceBundle, KNOWLEDGE_REFUSAL, answer_input_tokens
 from retailq.services.chat import ChatEvent
 from retailq.workflow.budget import BudgetExceeded, BudgetLedger
 from retailq.workflow.sql import write_sql
@@ -63,9 +65,10 @@ def stage_reserve(settings=None):
 
 
 class AgentSteps:
-    def __init__(self,gateway,registry,settings,emit,*,repository=None,turn=None,deadline=None):
+    def __init__(self,gateway,registry,settings,emit,*,repository=None,turn=None,deadline=None,knowledge_gateway=None):
         self.gateway,self.registry,self.settings,self.emit=gateway,registry,settings,emit
         self.repository,self.turn=repository,turn
+        self.knowledge_gateway = knowledge_gateway
         self.deadline=deadline if deadline is not None else time.monotonic()+settings.workflow_turn_timeout_seconds
         self.tools=registry.agent_tools
         self.schemas=[convert_to_openai_tool(t,strict=False) for t in self.tools]
@@ -174,6 +177,28 @@ class AgentSteps:
         return {'agent':agent,'messages':[selection,message],'status':'answer' if terminal_ticket else 'decide',
                 **({'actions':[]} if terminal_ticket else {})}
 
+    async def _answer_knowledge(self, state):
+        saved = state.get('knowledge_bundle')
+        if self.knowledge_gateway is None or not saved:
+            raise ServiceError('rag_answer_unavailable', 503, '本轮结构化知识答复未就绪，请重新提问。')
+        bundle = EvidenceBundle.from_record(saved)
+        invocation = SimpleNamespace(input_tokens_estimate=answer_input_tokens(bundle.messages))
+        try:
+            agent, ledger, reservation, cap = self._reserve(state, invocation, 'knowledge_answer')
+        except BudgetExceeded:
+            return self.limited(state)
+        async with asyncio.timeout(max(0, self.deadline - time.monotonic())):
+            decision, charge = await self.knowledge_gateway.answer_with_usage(bundle, max_tokens=cap)
+        ledger.settle(reservation, charge)
+        agent['usage'] = ledger.snapshot()
+        answer = decision.answer if decision.useful else KNOWLEDGE_REFUSAL
+        patch = {'agent': agent, 'answer': answer, 'status': 'completed', 'finish_reason': 'stop',
+                 'actions': state.get('actions', [])}
+        if not decision.useful:
+            patch.update(knowledge_refusal_reason=decision.reason, evidence={}, actions=[])
+        self.emit(ChatEvent('token', {'text': answer}))
+        return patch
+
     async def answer(self,state):
         ticket_number=None
         for receipt in reversed(current_turn_messages(state)):
@@ -181,6 +206,8 @@ class AgentSteps:
                 payload=json.loads(receipt.content)
                 if payload.get('ok'):ticket_number=payload.get('data',{}).get('ticket_no')
                 break
+        if self.settings.flywheel_enabled and state.get('route') == 'knowledge' and not ticket_number:
+            return await self._answer_knowledge(state)
         instruction=final_instruction(state)
         invocation=self._compose(state,'agent_answer',instruction)
         try:agent,ledger,reservation,cap=self._reserve(state,invocation,'agent_answer')

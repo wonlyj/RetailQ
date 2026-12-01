@@ -14,7 +14,7 @@ from retailq.context import estimate_tokens,require_budget
 from retailq.errors import ServiceError
 from retailq.flywheel.confidence import EvidenceConfidencePolicy, confidence_runtime_identity
 from retailq.flywheel.evidence import freeze_retrieved_chunks
-from retailq.knowledge.answer import prepare_bundle
+from retailq.knowledge.answer import prepare_bundle, rag_answer_prompt
 from retailq.knowledge.contracts import ChunkDraft
 from retailq.knowledge.retrieval_contracts import EvidenceChunk
 from retailq.tools.runtime import ToolContext,build_registry
@@ -137,12 +137,17 @@ class EvidenceSteps:
                     'status':'fallback','finish_reason':'stop'}
         # The existing public/source schema permits at most ten citations.
         bounded=SimpleNamespace(**vars(result));bounded.candidates=result.candidates[:min(10,self.settings.knowledge_top_k)]
-        bundle=prepare_bundle(bounded,system_prompt='',input_budget=self.settings.input_budget)
+        use_structured_answer = self.settings.flywheel_enabled and not state.get('policy_mode')
+        bundle=prepare_bundle(bounded,system_prompt=rag_answer_prompt() if use_structured_answer else '',
+                              input_budget=self.settings.input_budget)
         citations=[asdict(c) for c in bundle.citations]
         evidence={'citations':citations,'bundle_hash':bundle.bundle_hash,'corpus_hash':result.snapshot.corpus_hash,
                   'strategy':result.strategy,'scores':[c.score for c in result.candidates],
                   'content_types':[c.draft.content_type for c in result.candidates]}
-        return {'gate':gate,'evidence':evidence}
+        patch = {'gate': gate, 'evidence': evidence}
+        if use_structured_answer:
+            patch['knowledge_bundle'] = asdict(bundle)
+        return patch
 
     async def drain(self):
         if self.pending: await asyncio.gather(*list(self.pending),return_exceptions=True)

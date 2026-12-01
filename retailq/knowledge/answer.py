@@ -3,6 +3,7 @@ from dataclasses import asdict, dataclass
 from hashlib import sha256
 import json
 import math
+from pathlib import Path
 import re
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -44,6 +45,19 @@ class EvidenceBundle:
     citations: tuple[CitationSnapshot, ...]
     messages: tuple[tuple[str, str], ...]
     bundle_hash: str
+
+    @classmethod
+    def from_record(cls, value: dict) -> 'EvidenceBundle':
+        return cls(value['question'], value['strategy'], value['corpus_hash'],
+                   tuple(CitationSnapshot(**row) for row in value['citations']),
+                   tuple(tuple(message) for message in value['messages']), value['bundle_hash'])
+
+
+KNOWLEDGE_REFUSAL = '知识库中的信息不足以回答这个问题，请查看官方规则或联系人工客服。'
+
+
+def rag_answer_prompt() -> str:
+    return (Path(__file__).resolve().parents[1] / 'prompts/rag_answer.txt').read_text(encoding='utf-8')
 
 
 @dataclass(frozen=True)
@@ -92,14 +106,13 @@ def _citation(item, snapshot, number):
 
 
 def prepare_bundle(result, *, system_prompt: str, input_budget: int) -> EvidenceBundle:
-    schema_cost = len(json.dumps(RAGDecision.model_json_schema(), ensure_ascii=False).encode('utf-8')) + 64
     selected = list(result.candidates)
     while selected:
         ordered = selected[::2] + list(reversed(selected[1::2]))
         citations = tuple(_citation(item, result.snapshot, i) for i, item in enumerate(ordered, 1))
         payload = {'question': result.understanding.raw_question, 'evidence': [asdict(c) for c in citations]}
         messages = (('system', system_prompt), ('human', json.dumps(payload, ensure_ascii=False, separators=(',', ':'))))
-        estimated = estimate_tokens([SystemMessage(content=messages[0][1]), HumanMessage(content=messages[1][1])]) + schema_cost
+        estimated = answer_input_tokens(messages)
         if estimated <= input_budget:
             digest = sha256(json.dumps(messages, ensure_ascii=False, separators=(',', ':')).encode('utf-8')).hexdigest()
             return EvidenceBundle(result.understanding.raw_question, result.strategy, result.snapshot.corpus_hash,
@@ -107,6 +120,12 @@ def prepare_bundle(result, *, system_prompt: str, input_budget: int) -> Evidence
         selected.pop()
     require_budget(input_budget + 1, input_budget)
     raise AssertionError('unreachable')
+
+
+def answer_input_tokens(messages) -> int:
+    schema_cost = len(json.dumps(RAGDecision.model_json_schema(), ensure_ascii=False).encode('utf-8')) + 64
+    return estimate_tokens([(SystemMessage if role == 'system' else HumanMessage)(content=content)
+                            for role, content in messages]) + schema_cost
 
 
 def validate_decision(decision: RAGDecision, bundle: EvidenceBundle) -> None:

@@ -230,6 +230,9 @@ class WorkflowRepository:
     @database_errors
     def finalize(self,turn,state):
         final={key:state.get(key) for key in ('answer','status','actions','gate','evidence')}
+        refusal = state.get('knowledge_refusal_reason') if state.get('route') == 'knowledge' else None
+        if refusal:
+            final['knowledge_refusal_reason'] = refusal
         if not isinstance(final['answer'],str) or not final['answer'].strip() or final['status'] not in ('completed','limited'):
             raise ValueError('incomplete workflow answer')
         actions=final['actions'] or []
@@ -250,10 +253,14 @@ class WorkflowRepository:
                 message=Message(conversation_id=turn.conversation_id,role='assistant',content=final['answer'])
                 session.add(message);session.flush();message_id=message.id
                 gate=final['gate'] or {}; pool_id=None
-                if gate.get('allowed') is False:
+                refused_retrieval = gate.get('allowed') is False
+                if refused_retrieval or refusal:
                     user=session.get(Message,turn.user_message_id)
+                    source, reason = ('retrieval_low_conf', gate.get('reason') or '检索证据不足') if refused_retrieval else (
+                        'self_check', refusal,
+                    )
                     pool=LowConfidenceQuestion(conversation_id=turn.conversation_id,raw_question=user.content,
-                                               source='retrieval_low_conf',reason=gate.get('reason') or '检索证据不足')
+                                               source=source,reason=reason)
                     if state.get('retrieved_chunks') is not None:
                         pool.retrieved_chunks=state['retrieved_chunks']
                     session.add(pool);session.flush();pool_id=pool.id

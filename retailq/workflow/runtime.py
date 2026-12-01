@@ -37,6 +37,7 @@ class WorkflowRuntime:
         instance=cls()
         instance.settings,instance.repository,instance.chat_repository=settings,repository,chat_repository
         instance.gateway,instance.policy,instance.coordinator=gateway,policy,coordinator
+        instance.knowledge_gateway = None
         if tool_system is None:
             from retailq.tools.mcp import ToolSystem
             tool_system=ToolSystem(settings)
@@ -94,10 +95,17 @@ class WorkflowRuntime:
                 # Public read initializes the saver through its supported lifecycle.
                 await saver.aget_tuple({'configurable':{'thread_id':'__startup__'}})
                 lease.close();lease=None
+                if settings.flywheel_enabled:
+                    from retailq.knowledge.rag_gateway import OpenAIRAGGateway
+                    instance.knowledge_gateway = OpenAIRAGGateway(settings)
                 yield instance
         finally:
-            await instance.summary_worker.aclose(timeout_seconds=settings.context_summary_shutdown_seconds)
-            if lease is not None:lease.close()
+            try:
+                await instance.summary_worker.aclose(timeout_seconds=settings.context_summary_shutdown_seconds)
+            finally:
+                if instance.knowledge_gateway is not None:
+                    await instance.knowledge_gateway.aclose()
+                if lease is not None:lease.close()
 
     def config_for(self,cid):
         return {'configurable':{'thread_id':self.identity+':'+str(cid)},'recursion_limit':128}
@@ -106,7 +114,7 @@ class WorkflowRuntime:
         turn.evidence=EvidenceSteps(self.chat_repository.rag_retrieve,self.policy,self.settings,deadline=turn.deadline,
                                    policy_retrieve=self.chat_repository.retrieve_policy)
         agent=AgentSteps(self.gateway,turn.registry,self.settings,emit,repository=self.repository,
-                         turn=turn.ref,deadline=turn.deadline)
+                         turn=turn.ref,deadline=turn.deadline,knowledge_gateway=self.knowledge_gateway)
         turn.agent=agent
         async def observer(value):await write_sql(self.repository.record_router_observation,turn.ref,value)
         queries=QuerySteps(self.gateway,self.settings,deadline=turn.deadline,observer=observer)
@@ -163,7 +171,8 @@ class WorkflowRuntime:
             'static_prefix_tokens':static_cost,'tool_schema_tokens':turn.agent.schema_cost,
             'tool_capabilities':[{'name':tool.name,'description':tool.description} for tool in turn.agent.tools],
             'ticket_request':asdict(request) if request else None,'event_ids':[], 'intent':'','route':'',
-            'evidence':{},'retrieved_chunks':None,'gate':None,'agent':{},'answer':'','finish_reason':None,'actions':[],
+            'evidence':{},'retrieved_chunks':None,'knowledge_bundle':None,'knowledge_refusal_reason':None,
+            'gate':None,'agent':{},'answer':'','finish_reason':None,'actions':[],
             'final_message_id':None,'trace':[],'status':'active','router_version':6,'confidence':0,
             'preprocess_calls':{},'query_plan':{},'queries':[],'policy_mode':None,'order_id':None,
             'order_options':[],'order_snapshot':{},'order_selection':None,'remaining_active_seconds':self.settings.workflow_turn_timeout_seconds}

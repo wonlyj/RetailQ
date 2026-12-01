@@ -3,7 +3,6 @@ from contextlib import aclosing
 from dataclasses import asdict, dataclass
 from functools import partial
 import json
-from pathlib import Path
 
 import anyio
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
@@ -159,7 +158,7 @@ class ChatService:
             yield ChatEvent('error',{'code':error.code,'message':error.public_message})
 
     async def _rag_answer(self, turn, call, outcome):
-        from retailq.knowledge.answer import prepare_bundle, validate_decision
+        from retailq.knowledge.answer import KNOWLEDGE_REFUSAL, prepare_bundle, rag_answer_prompt, validate_decision
         if self.rag_gateway is None or self.rag_repository is None or self.confidence_policy is None:
             raise ServiceError('rag_policy_unavailable',503,'知识回答尚未完成校准或配置。')
         result = turn.registry.context.retrieval_result
@@ -167,8 +166,7 @@ class ChatService:
         bundle = None
         allowed = self.confidence_policy.allows(result)
         if allowed:
-            prompt = (Path(__file__).resolve().parents[1] / 'prompts' / 'rag_answer.txt').read_text(encoding='utf-8')
-            bundle = prepare_bundle(result, system_prompt=prompt, input_budget=self.settings.input_budget)
+            bundle = prepare_bundle(result, system_prompt=rag_answer_prompt(), input_budget=self.settings.input_budget)
         receipt = rag_tool_receipt(outcome.payload,bundle)
         if self.settings.flywheel_enabled:
             receipt['retrieved_chunks'] = freeze_retrieved_chunks(result)
@@ -184,7 +182,7 @@ class ChatService:
             if decision.useful:
                 answer = decision.answer
             else:
-                answer, source, reason = '知识库中的信息不足以回答这个问题，请查看官方规则或联系人工客服。', 'self_check', decision.reason
+                answer, source, reason = KNOWLEDGE_REFUSAL, 'self_check', decision.reason
         message_id = await self._write(self.rag_repository.finalize,turn.conversation_id,turn.user_id,call['id'],
                                        answer=answer,source=source,reason=reason)
         if source is None:

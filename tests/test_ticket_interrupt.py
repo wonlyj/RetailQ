@@ -95,3 +95,25 @@ async def test_two_real_interrupts_in_one_turn_keep_separate_claims_and_budget(t
         assert result['answer'].startswith('T')
     with test_database.sessions() as s:
         assert len(s.get(WorkflowTurn,turn.turn_id).payload['resume_claims'])==2
+
+
+@pytest.mark.mysql
+def test_production_graph_can_select_order_then_confirm_ticket(test_database,tmp_path):
+    peer=TicketUpstream('zero')
+    with run_server(peer.app) as url,TestClient(create_app(chat_settings(
+            url,workflow_checkpoint_path=str(tmp_path/'production-two.sqlite')))) as client:
+        response=client.post('/api/chat/stream',json={'user_id':'two-pauses','message':
+            '先选订单，杯子收到时破损，帮我建个售后工单'})
+        order=dict(parse_sse(response.text))['order_selector']
+        cid,turn=order['conversation_id'],order['turn_id']
+        path=f'/api/conversations/{cid}/turns/{turn}/resume'
+        response=client.post(path,json={'user_id':'two-pauses','interrupt_id':order['interrupt_id'],
+            'request_key':'a'*32,'order_id':order['options'][0]['order_id']})
+        preview=dict(parse_sse(response.text))['ticket_preview']
+        assert preview['interrupt_id']!=order['interrupt_id'] and preview['ticket_type']=='售后'
+        response=client.post(path,json={'user_id':'two-pauses','interrupt_id':preview['interrupt_id'],
+            'request_key':'b'*32,'confirm':True})
+        assert 'done' in dict(parse_sse(response.text))
+        with test_database.sessions() as s:
+            ticket,=s.scalars(select(Ticket).where(Ticket.conversation_id==cid)).all()
+            assert ticket.ticket_no in response.text

@@ -2,6 +2,7 @@
 import asyncio
 import json
 import logging
+import re
 import time
 from langchain_core.messages import AIMessage
 
@@ -94,7 +95,14 @@ def build_graph(agent,classifier,evidence,repository,checkpointer,*,query_steps=
                     ('expand_query',expand_query),('retrieve_policy',retrieve_policy),('cancelled',cancelled)]:
         graph.add_node(name,wrapped(name,fn))
     graph.add_edge(START,'resolve');graph.add_edge('resolve','intent');graph.add_edge('intent','route')
-    graph.add_conditional_edges('route',lambda s:s['route'],{'knowledge':'retrieve','business':'agent_decide',
+    def route_target(state):
+        request=state.get('ticket_request') or {}
+        if (state['route']=='business' and request.get('description')
+                and re.search(r'先(?:让(?:我|用户))?(?:选|选择)(?:一笔)?订单',state['raw_question'])):
+            return 'ticket_order'
+        return state['route']
+
+    graph.add_conditional_edges('route',route_target,{'knowledge':'retrieve','business':'agent_decide','ticket_order':'resolve_order',
                                                           'complaint':'complaint','smalltalk':'smalltalk',
                                                           'core':'resolve_order','other':'agent_decide'})
     graph.add_conditional_edges('resolve_order',lambda s:'load_order' if s.get('order_id') else 'select_order',
@@ -102,14 +110,15 @@ def build_graph(agent,classifier,evidence,repository,checkpointer,*,query_steps=
     graph.add_conditional_edges('select_order',lambda s:'cancelled' if s.get('status')=='cancelled' else 'load_order',
                                 {'cancelled':'cancelled','load_order':'load_order'})
     graph.add_edge('cancelled',END)
-    graph.add_edge('load_order','plan_query')
+    graph.add_conditional_edges('load_order',lambda s:'agent_decide' if s['route']=='business' else 'plan_query',
+                                {'agent_decide':'agent_decide','plan_query':'plan_query'})
     graph.add_conditional_edges('plan_query',lambda s:'expand_query' if s['query_plan']['core_case'] else 'retrieve_policy',
                                 {'expand_query':'expand_query','retrieve_policy':'retrieve_policy'})
     graph.add_edge('expand_query','retrieve_policy');graph.add_edge('retrieve_policy','gate')
     graph.add_edge('retrieve','gate')
     graph.add_conditional_edges('gate',lambda s:'agent_decide' if s['gate']['allowed'] else 'fallback',
                                 {'agent_decide':'agent_decide','fallback':'fallback'})
-    graph.add_conditional_edges('agent_decide',lambda s:s['status'],{'tool':'agent_tools','answer':'answer','limited':'log'})
+    graph.add_conditional_edges('agent_decide',lambda s:s['status'],{'tool':'agent_tools','answer':'answer','limited':'log','completed':'log'})
     graph.add_conditional_edges('agent_tools',lambda s:'answer' if s.get('status')=='answer' else 'agent_decide',
                                 {'answer':'answer','agent_decide':'agent_decide'})
     for name in ('answer','complaint','smalltalk','fallback'):graph.add_edge(name,'log')

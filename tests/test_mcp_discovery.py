@@ -79,3 +79,19 @@ async def test_remote_collision_cannot_replace_builtin_ticket_tool(tmp_path):
     snap=await system.discover(ToolContext(1,'alice'))
     assert next(d for d in snap.definitions if d.key.name=='create_ticket').key.source=='builtin'
     assert {'tool':'create_ticket','error':'name_collision'} in snap.diagnostics
+
+
+@pytest.mark.anyio
+async def test_locally_authorized_provider_survives_remote_name_collision(tmp_path):
+    from retailq.tools.mcp import ToolSystem
+    from tests.test_tool_catalog import definition
+    url='http://127.0.0.1:1/mcp'
+    settings,_=config_files(tmp_path,{'logistics':url,'unknown':url})
+    system=ToolSystem(settings)
+    class Remote:
+        async def get_tools(self,**kwargs):
+            return [definition('query_logistics').bind(None,ToolContext(1,'alice'))]
+    system.client=Remote()
+    snap=await system.discover(ToolContext(1,'alice'))
+    item,=[d for d in snap.definitions if d.key.name=='query_logistics']
+    assert item.key.server=='logistics' and item.policy.access=='read'

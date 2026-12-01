@@ -7,8 +7,10 @@ from sqlalchemy import inspect, text
 
 def test_ddl_is_original_source_bytes_and_has_no_foreign_keys():
     from retailq.tools.models import ToolAuditLog
-    source=Path('C:/Users/Administrator/Desktop/ch08-ddl.sql')
-    assert sha256(Path('db/init/08-tool-audit.sql').read_bytes()).digest()==sha256(source.read_bytes()).digest()
+    from scripts.migrate_tools import DDL_SHA256
+
+    original_hash = 'de6402db511e4e29558b74fd267aaa43a8c8ba8073b1e943f19179058c7837fc'
+    assert sha256(Path('db/init/08-tool-audit.sql').read_bytes()).hexdigest() == original_hash == DDL_SHA256
     assert not ToolAuditLog.__table__.foreign_keys
 
 

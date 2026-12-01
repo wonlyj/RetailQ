@@ -105,6 +105,11 @@ class AgentSteps:
 
     async def decide(self,state):
         agent=self._agent(state)
+        ticket_request=state.get('ticket_request')
+        if state.get('route')=='business' and ticket_request and not ticket_request.get('description'):
+            answer='请描述需要处理的具体问题，补齐后我可以为你生成工单预览。'
+            self.emit(ChatEvent('token',{'text':answer}))
+            return {'agent':agent,'status':'completed','actions':[],'answer':answer,'finish_reason':'stop'}
         exhausted=agent['step']>=self.settings.workflow_max_tool_steps
         restricted=state.get('route') in ('core','other')
         instruction=DECISION_STAGE
@@ -138,11 +143,14 @@ class AgentSteps:
         if time.monotonic()>=self.deadline:return self.limited(state)
         agent=self._agent(state);selection=AIMessage.model_validate(agent['pending_selection']);call=selection.tool_calls[0]
         grant=None;denial=None
+        definition=self.registry.preflight(call).definition
+        if definition is not None and not definition.policy.agent_visible:
+            denial='该工具由专用流程调用，本轮 Agent 无权执行。'
         if self.repository is not None:
             from retailq.workflow.ticket_steps import TicketSteps
             tickets=TicketSteps(self.registry,self.repository,self.turn,deadline=self.deadline,emit=self.emit)
             grant=await tickets.before_execute(state,call)
-            denial=tickets.denial_reason
+            denial=tickets.denial_reason or denial
         if state.get('route') in ('core','other') and grant is None:
             denial=denial or '当前流程不允许自动执行工具。'
         if self.repository is not None:await write_sql(self.repository.record_tool_request,self.turn,selection)
@@ -167,10 +175,20 @@ class AgentSteps:
                 **({'actions':[]} if terminal_ticket else {})}
 
     async def answer(self,state):
+        ticket_number=None
+        for receipt in reversed(current_turn_messages(state)):
+            if receipt.type=='tool' and receipt.name=='create_ticket':
+                payload=json.loads(receipt.content)
+                if payload.get('ok'):ticket_number=payload.get('data',{}).get('ticket_no')
+                break
         instruction=final_instruction(state)
         invocation=self._compose(state,'agent_answer',instruction)
         try:agent,ledger,reservation,cap=self._reserve(state,invocation,'agent_answer')
-        except BudgetExceeded:return self.limited(state)
+        except BudgetExceeded:
+            if not ticket_number:return self.limited(state)
+            answer=f'已创建工单，工单号：{ticket_number}。'
+            self.emit(ChatEvent('token',{'text':answer}))
+            return {'agent':self._agent(state),'answer':answer,'finish_reason':'stop','status':'completed','actions':[]}
         text=[];finish=usage=None
         with invocation_scope(invocation,conversation_id=state.get('conversation_id'),turn_id=state.get('turn_id'),event='model_ctx',user_id=state.get('user_id')):
             async with asyncio.timeout(max(0,self.deadline-time.monotonic())):
@@ -181,15 +199,9 @@ class AgentSteps:
                         if chunk.usage is not None:usage=chunk.usage
         ledger.settle(reservation,usage);agent['usage']=ledger.snapshot()
         if not text or finish not in ('stop','length'):raise ServiceError('incomplete_upstream_stream',502,'模型回复未完整结束，请重试。')
-        if finish=='stop':
-            for receipt in reversed(current_turn_messages(state)):
-                if receipt.type!='tool' or receipt.name!='create_ticket':continue
-                payload=json.loads(receipt.content)
-                number=payload.get('data',{}).get('ticket_no') if payload.get('ok') else None
-                if isinstance(number,str) and number not in ''.join(text):
-                    suffix='\n工单号：'+number
-                    text.append(suffix);self.emit(ChatEvent('token',{'text':suffix}))
-                break
+        if finish=='stop' and isinstance(ticket_number,str) and ticket_number not in ''.join(text):
+            suffix='\n工单号：'+ticket_number
+            text.append(suffix);self.emit(ChatEvent('token',{'text':suffix}))
         return {'agent':agent,'answer':''.join(text),'finish_reason':finish,'status':'completed' if finish=='stop' else 'interrupted',
                 'actions':state.get('actions',[]) if finish=='stop' else []}
 

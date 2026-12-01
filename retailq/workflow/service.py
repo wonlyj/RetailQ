@@ -23,6 +23,7 @@ from retailq.workflow.sql import write_sql
 from retailq.workflow.contracts import TurnRef
 from retailq.workflow.pending import PendingTurns,pending_from_snapshot,public_pending,recovery_error
 from retailq.workflow.query_processing import resolve_output_cap
+from retailq.workflow.ticket_receipts import committed_ticket
 
 logger=logging.getLogger('retailq.workflow')
 
@@ -129,8 +130,11 @@ class WorkflowChatService:
                                               'failed','resume_execution_incomplete')
                     row=await self._write(self.workflow_repository.get_turn,turn_id,user_id)
             finally:lease.close()
-        return {'turn_id':turn_id,'status':row['status'],'message_id':row['final_message_id'],
-                'answer':row['payload'].get('final',{}).get('answer')}
+        answer=row['payload'].get('final',{}).get('answer')
+        pending=row['payload'].get('pending',{})
+        number=committed_ticket(row['payload'],pending['interrupt_id']) if pending.get('kind')=='ticket_preview' else None
+        return {'turn_id':turn_id,'status':'completed' if number else row['status'],'message_id':row['final_message_id'],
+                'answer':answer or (f'已创建工单，工单号：{number}。' if number else None)}
 
     async def prepare_resume(self,cid,turn_id,body):
         lease=self.coordinator.try_acquire('conversation',str(cid));turn=None
@@ -140,6 +144,18 @@ class WorkflowChatService:
             if row['conversation_id']!=cid:raise ServiceError('workflow_turn_not_found',404,'运行不存在。')
             ref=TurnRef(turn_id,cid,row['user_message_id'])
             completed=row['status'] in ('completed','limited','cancelled')
+            if not completed and getattr(body,'confirm',False):
+                number=committed_ticket(row['payload'],body.interrupt_id,request_key=body.request_key,selection=body.selection())
+                active_snapshot=await self.runtime.snapshot(cid) if number else None
+                if number and not active_snapshot.interrupts:
+                    registry=build_registry(self.repository,ToolContext(cid,body.user_id),self.settings,
+                        snapshot=self.runtime.tool_system.catalog.snapshot(),audit=self.runtime.tool_system.audit)
+                    turn=PreparedWorkflowTurn(ref,body.user_id,row['raw_question'],
+                        SimpleNamespace(input_tokens_estimate=0,dropped_history_messages=0),registry,lease,
+                        time.monotonic()+self.settings.workflow_turn_timeout_seconds)
+                    turn.replay_state={'answer':f'已创建工单，工单号：{number}。','status':'completed','receipt_only':True}
+                    self.busy.add(cid)
+                    return turn
             remaining=0
             if not completed:
                 pending=await self.pending_turns.read(cid,body.user_id)
@@ -183,6 +199,10 @@ class WorkflowChatService:
                 if turn.replay_state is not None:
                     state=turn.replay_state
                     if state['status']!='cancelled':yield ChatEvent('token',{'text':state['answer']})
+                    if state.get('receipt_only'):
+                        await self.release(turn)
+                        yield ChatEvent('done',{'finish_reason':'stop'})
+                        return
                 else:
                     async with aclosing(self._graph_events(turn,config)) as stream:
                         async for event in stream:yield ChatEvent(event['event'],event['data'])
@@ -213,8 +233,9 @@ class WorkflowChatService:
                     'event':'complete','status':state.get('status'),'intent':state.get('intent'),'route':state.get('route'),
                     'tool_steps':state.get('agent',{}).get('step',0),'model_calls':state.get('agent',{}).get('model_calls',0),
                     'usage':state.get('agent',{}).get('usage')},ensure_ascii=False))
-                task=asyncio.create_task(self._after_turn(turn,state))
-                self.background.add(task);task.add_done_callback(self.background.discard)
+                if turn.replay_state is None:
+                    task=asyncio.create_task(self._after_turn(turn,state))
+                    self.background.add(task);task.add_done_callback(self.background.discard)
                 await self.release(turn)
                 yield ChatEvent('done',{'finish_reason':'stop'})
         except asyncio.CancelledError:

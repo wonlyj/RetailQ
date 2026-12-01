@@ -1,4 +1,5 @@
 import asyncio
+import httpx
 import pytest
 from langchain_core.tools import tool
 from retailq.config import Settings
@@ -9,6 +10,17 @@ class AuditCollector:
     def __init__(self):self.records=[]
     async def write(self,record):self.records.append(record);return True
     async def drain(self):pass
+
+
+@pytest.mark.anyio
+async def test_turn_drain_does_not_await_shared_audit_shutdown():
+    class SharedAudit(AuditCollector):
+        async def drain(self):
+            await asyncio.Event().wait()
+
+    context=ToolContext(1,'alice')
+    registry=build_registry(None,context,Settings(_env_file=None),audit=SharedAudit())
+    await asyncio.wait_for(registry.drain(),.1)
 
 
 @pytest.mark.anyio
@@ -72,3 +84,39 @@ async def test_broken_audit_never_changes_success_and_unknown_tools_are_audited(
     audit=AuditCollector();registry=build_registry(None,ToolContext(1,'alice'),Settings(_env_file=None),audit=audit)
     assert (await registry.execute({'id':'unknown','name':'missing','args':{}})).payload['error']['code']=='unknown_tool'
     assert len(audit.records)==1 and audit.records[0].status=='失败'
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize('transport_error', [httpx.UnsupportedProtocol, httpx.LocalProtocolError])
+async def test_invalid_transport_configuration_is_not_retried(transport_error):
+    audit = AuditCollector()
+    attempts = []
+
+    @tool
+    async def probe():
+        """Simulate a permanent transport configuration error."""
+        attempts.append(1)
+        raise ExceptionGroup('MCP transport', [transport_error('invalid transport')])
+
+    registry = build_registry(None, ToolContext(1, 'alice'), Settings(_env_file=None), audit=audit)
+    registry.register(probe, retry_safe=True)
+    result = await registry.execute({'id': 'invalid-transport', 'name': 'probe', 'args': {}})
+
+    assert result.payload['error']['code'] == 'tool_execution_failed'
+    assert attempts == [1]
+    assert len(audit.records) == 1 and audit.records[0].retry_count == 0
+
+
+@pytest.mark.anyio
+async def test_mcp_client_reported_timeout_keeps_timeout_status_after_retry():
+    audit=AuditCollector();attempts=[]
+    @tool
+    async def transport_timeout():
+        """Simulate an SDK read timeout before the outer deadline."""
+        attempts.append(1)
+        raise ExceptionGroup('MCP transport',[httpx.ReadTimeout('controlled read timeout')])
+    registry=build_registry(None,ToolContext(1,'alice'),Settings(_env_file=None),audit=audit)
+    registry.register(transport_timeout,retry_safe=True)
+    result=await registry.execute({'id':'sdk-timeout','name':'transport_timeout','args':{}})
+    assert result.payload['error']['code']=='tool_timeout' and attempts==[1,1]
+    assert audit.records[0].status=='超时' and audit.records[0].retry_count==1

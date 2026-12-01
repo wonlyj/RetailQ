@@ -22,14 +22,24 @@ class LocalToolPolicy:
     def from_file(cls,path: Path):
         try:
             data=json.loads(path.read_text(encoding='utf-8'))
-            if set(data)!={'version','tools'} or data['version']!=1 or not isinstance(data['tools'],list):raise ValueError()
+            if set(data)!={'version','tools'} or type(data['version']) is not int or data['version']!=1 or not isinstance(data['tools'],list):raise ValueError()
             entries={}
             for row in data['tools']:
+                if not isinstance(row,dict):raise ValueError()
                 row=dict(row);key=ToolKey(row.pop('source'),row.pop('name'),row.pop('server',None))
+                if not isinstance(key.name,str) or not key.name or len(key.name)>128:raise ValueError()
+                if key.server is not None and (not isinstance(key.server,str) or not key.server or len(key.server)>64):raise ValueError()
                 if key.source not in ('builtin','mcp') or (key.source=='mcp')!=bool(key.server) or key in entries:raise ValueError()
                 if set(row)-{f.name for f in fields(ToolPolicy)}:raise ValueError()
+                if 'result_fields' in row:
+                    if not isinstance(row['result_fields'],list) or not all(isinstance(x,str) and x for x in row['result_fields']):raise ValueError()
+                    row['result_fields']=tuple(row['result_fields'])
+                labels=row.get('enum_labels')
+                if labels is not None and (not isinstance(labels,dict) or any(
+                    not name or not isinstance(mapping,dict) or not all(isinstance(label,str) for label in mapping.values())
+                    for name,mapping in labels.items())):raise ValueError()
                 policy=ToolPolicy(**row)
-                if policy.access not in ('read','write','deny') or type(policy.retry_safe) is not bool:raise ValueError()
+                if policy.access not in ('read','write','deny') or type(policy.retry_safe) is not bool or type(policy.agent_visible) is not bool:raise ValueError()
                 if policy.timeout_seconds is not None and (type(policy.timeout_seconds) not in (float,int) or not 0<policy.timeout_seconds<=120):raise ValueError()
                 entries[key]=policy
             return cls(entries)

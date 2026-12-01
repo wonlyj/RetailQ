@@ -101,7 +101,7 @@ def test_lifespan_owns_one_store_and_shutdown_order(monkeypatch):
         def __init__(self,runtime):events.append('jobs-open')
         async def aclose(self):events.append('jobs-close')
     @asynccontextmanager
-    async def workflow_open(settings,repository,chat_repository,gateway,knowledge,policy,coordinator):
+    async def workflow_open(settings,repository,chat_repository,gateway,knowledge,policy,coordinator,*,tool_system):
         events.append('workflow-open')
         try:
             yield SimpleNamespace(settings=settings,repository=repository,chat_repository=chat_repository,

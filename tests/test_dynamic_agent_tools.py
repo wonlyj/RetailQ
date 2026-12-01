@@ -32,3 +32,31 @@ async def test_runtime_registration_demo_uses_main_agent_and_engine():
     result=await run(Namespace(mode='controlled',question='门店几点开门'))
     assert result['status']=='completed' and result['steps']==1
     assert result['registered']=='query_store_hours'
+
+
+@pytest.mark.anyio
+async def test_agent_rejects_and_audits_hidden_knowledge_tool():
+    from retailq.workflow.agent import AgentSteps
+    from tests.test_tool_engine import AuditCollector
+    class Repository:
+        def search_faq(self,keyword):return [{'answer':'未经过知识门槛'}]
+    settings=Settings(_env_file=None)
+    audit=AuditCollector()
+    registry=build_registry(Repository(),ToolContext(1,'alice'),settings,audit=audit)
+    agent=AgentSteps(None,registry,settings,lambda event:None)
+    call={'id':'hidden','name':'query_faq','args':{'keyword':'邮费'}}
+    state={'route':'business','agent':{'pending_selection':AIMessage('',tool_calls=[call]).model_dump()}}
+    result=await agent.execute(state)
+    assert 'permission_denied' in result['messages'][-1].content
+    assert audit.records[0].status=='权限拒绝'
+
+
+@pytest.mark.anyio
+async def test_missing_ticket_description_asks_without_model_tool_selection():
+    from retailq.workflow.agent import AgentSteps
+    settings=Settings(_env_file=None)
+    registry=build_registry(None,ToolContext(1,'alice'),settings)
+    events=[]
+    agent=AgentSteps(None,registry,settings,events.append)
+    patch=await agent.decide({'route':'business','ticket_request':{'description':'','ticket_type':'咨询'}})
+    assert patch['actions']==[] and '具体问题' in patch['answer']

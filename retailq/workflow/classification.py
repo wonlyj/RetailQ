@@ -38,5 +38,6 @@ class IntentClassifier:
             current_messages=projection.current_messages,tool_schemas=(),estimator=estimator)
         with invocation_scope(invocation,conversation_id=state.get('conversation_id'),turn_id=state.get('turn_id'),event='history_ctx',user_id=state.get('user_id')):
             value,patch=await run_stage(self.gateway,self.settings,state,'intent',list(invocation.messages),256,observer=self.observer,deadline=self.deadline)
-        intent='工具办理' if state.get('ticket_request') else value.intent
+        request=state.get('ticket_request')
+        intent=('退款退货' if request.get('ticket_type')=='退款' else '工具办理') if request else value.intent
         return {**patch,'intent':intent,'confidence':value.confidence,'route':route_intent(intent)}

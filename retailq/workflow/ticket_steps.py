@@ -25,11 +25,15 @@ class TicketSteps:
             value={k:v for k,v in saved.items() if k!='interrupt_id'}
         else:
             if preflight.issues or preflight.definition is None:return None
+            if preflight.definition.policy.access!='write' or not preflight.definition.policy.agent_visible:
+                self.denial_reason='当前工具未获授权，未创建工单。';return None
             request=state.get('ticket_request')
             if not request or not request.get('description'):
                 self.denial_reason='客户未明确要求建单或尚未说明具体问题，请先追问，未创建工单。';return None
-            if call['args'].get('ticket_type')=='退款':
+            if '退款' in (call['args'].get('ticket_type'),request.get('ticket_type')):
                 self.denial_reason='退款工单须通过绑定订单和固定原因的专用申请入口，未创建工单。';return None
+            if request.get('ticket_type') and call['args'].get('ticket_type')!=request['ticket_type']:
+                self.denial_reason='工单类型与确认的请求不符，请重新核对工单类型。';return None
             if call['args'].get('description')!=request['description']:
                 self.denial_reason='问题描述与已核查用户原文不符，请使用核查原文重新申请。';return None
             value={'kind':'ticket_preview','conversation_id':state['conversation_id'],'turn_id':state['turn_id'],
@@ -47,6 +51,7 @@ class TicketSteps:
             self.denial_reason='尚未确认工单，未创建工单。';return None
         if (preflight.definition is None or preflight.definition.policy.access!='write'
                 or preflight.definition.key.source!='builtin'
+                or not preflight.definition.policy.agent_visible
                 or schema_fingerprint(preflight.definition)!=saved.get('definition_hash')):
             self.denial_reason='工具定义或本地权限已变化，原确认失效，请重新申请。';return None
         claim=resume_claim(row['payload'],selection['interrupt_id'])

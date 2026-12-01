@@ -77,3 +77,33 @@ def test_changed_definition_rejects_old_preview_without_creating_ticket(test_dat
             assert s.scalar(select(func.count()).select_from(Ticket).where(Ticket.conversation_id==cid))==0
             audit=s.scalar(select(ToolAuditLog).where(ToolAuditLog.tool_call_id==card['tool_call_id']))
             assert audit.status=='权限拒绝'
+
+
+@pytest.mark.mysql
+def test_answer_stage_crash_can_replay_exact_committed_confirmation(test_database,tmp_path,monkeypatch):
+    from sqlalchemy import select
+    from retailq.models import Ticket
+    from retailq.workflow.agent import AgentSteps
+    from retailq.tools.models import ToolAuditLog
+
+    async def fail_answer(self,state):
+        raise RuntimeError('controlled answer stage interruption')
+
+    with run_server(TicketUpstream('zero').app) as url, TestClient(create_app(chat_settings(
+            url, workflow_checkpoint_path=str(tmp_path/'answer-crash.sqlite')))) as client:
+        frames=dict(parse_sse(client.post('/api/chat/stream',json={'user_id':'answer-owner',
+            'message':'订单1001物流延迟，帮我建个工单'}).text))
+        card=frames['ticket_preview'];cid=card['conversation_id'];turn=card['turn_id']
+        path=f'/api/conversations/{cid}/turns/{turn}/resume'
+        body={'user_id':'answer-owner','interrupt_id':card['interrupt_id'],'request_key':'d'*32,'confirm':True}
+        with monkeypatch.context() as patch:
+            patch.setattr(AgentSteps,'answer',fail_answer)
+            assert 'error' in dict(parse_sse(client.post(path,json=body).text))
+        assert client.post(path,json={**body,'request_key':'e'*32}).status_code==409
+        retry=client.post(path,json=body)
+        assert retry.status_code==200 and 'done' in dict(parse_sse(retry.text))
+        with test_database.sessions() as session:
+            ticket,=session.scalars(select(Ticket).where(Ticket.conversation_id==cid)).all()
+            assert ticket.ticket_no in retry.text
+            audit,=session.scalars(select(ToolAuditLog).where(ToolAuditLog.tool_call_id==card['tool_call_id'])).all()
+            assert audit.status=='成功'

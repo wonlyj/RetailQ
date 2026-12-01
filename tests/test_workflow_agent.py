@@ -79,7 +79,9 @@ async def run_case(peer, *, deadline=None, **overrides):
                             openai_model='test', **overrides)
         gateway = OpenAIModelGateway(settings)
         events = []
-        registry = build_registry(None, ToolContext(1,'alice'), settings)
+        from retailq.tools.mcp import ToolSystem
+        context=ToolContext(1,'alice')
+        registry = build_registry(None, context, settings,snapshot=await ToolSystem(settings).discover(context))
         state = {'messages':[SystemMessage(content='Use tools, then output {"actions":[]}.'),
                              HumanMessage(content='先查订单1001，再查物流，两个都需要。')],
                  'raw_question':'先查订单1001，再查物流，两个都需要。'}
@@ -99,18 +101,22 @@ async def test_bare_agent_executes_until_tool_results_allow_convergence(scenario
     assert state['agent']['model_calls'] == calls
     assert ''.join(e.data['text'] for e in events if e.event=='token') == '订单1001：以下为演示数据。'
     assert state['finish_reason'] == 'stop' and state['actions'] == []
-    assert all(not t['function']['name'] in ('create_ticket','query_faq')
+    assert all(t['function']['name']!='query_faq'
                for body in peer.requests for t in body.get('tools',[]))
     assert len([e for e in events if e.event=='token']) == 2
 
 
-@pytest.mark.parametrize('scenario,code', [('create_ticket','agent_tool_denied'),('query_faq','agent_tool_denied'),
-                                         ('parallel','multiple_tool_calls')])
-async def test_unsafe_requests_never_execute(scenario,code):
+@pytest.mark.parametrize('scenario', ['create_ticket','query_faq','parallel'])
+async def test_unsafe_requests_never_execute(scenario):
     from retailq.errors import ServiceError
-    with pytest.raises(ServiceError) as error:
-        await run_case(WorkflowUpstream(scenario))
-    assert error.value.code == code
+    if scenario=='parallel':
+        with pytest.raises(ServiceError) as error:
+            await run_case(WorkflowUpstream(scenario))
+        assert error.value.code=='multiple_tool_calls'
+    else:
+        state,events=await run_case(WorkflowUpstream(scenario))
+        assert any(e.data.get('status')=='failed' for e in events if e.event=='tool_status')
+        assert not any(e.data.get('status')=='completed' for e in events if e.event=='tool_status')
 
 
 @pytest.mark.parametrize('payload',['{"actions":["delete"]}', '{"actions":["ticket","ticket"]}',

@@ -13,11 +13,14 @@ class TicketUpstream(WorkflowUpstream):
         index=next(i for i in range(len(messages)-1,-1,-1) if (messages[i].get('content') or '').startswith('[context_data]'))
         context=json.loads(messages[index]['content'].split('\n',1)[1])
         evidence=context['runtime'].get('ticket_request')
-        receipts=[json.loads(m['content']) for m in messages[index+1:] if m['role']=='tool']
+        ticket_calls={c['id'] for m in messages[index+1:] for c in m.get('tool_calls',[])
+                      if c['function']['name']=='create_ticket'}
+        receipts=[json.loads(m['content']) for m in messages[index+1:]
+                  if m['role']=='tool' and m.get('tool_call_id') in ticket_calls]
         if body.get('stream'):
             if receipts and receipts[-1].get('ok'):
                 text='已创建工单' if getattr(self,'omit_ticket_number',False) else '已创建工单，工单号：'+receipts[-1]['data']['ticket_no']
-            elif receipts:text='本次未创建工单，已取消或未获确认。'
+            elif receipts:text=receipts[-1]['error']['message']
             else:text='请描述需要处理的具体问题。'
             async def frames():
                 for delta,reason in [({'content':text},None),({},'stop')]:

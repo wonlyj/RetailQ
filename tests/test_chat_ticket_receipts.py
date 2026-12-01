@@ -61,6 +61,18 @@ def test_chat_ticket_fact_is_recovered_without_claiming_old_button_confirmation(
 
 
 @pytest.mark.mysql
+def test_late_success_does_not_conflict_with_initial_timeout_envelope(test_database):
+    from langchain_core.messages import AIMessage
+    workflow,receipts,turn,registry,call,grant=prepared(test_database)
+    workflow.record_tool_request(turn,AIMessage(content='',tool_calls=[call]))
+    ticket=receipts.create(registry.context,call,grant)
+    initial={'ok':False,'error':{'code':'outcome_unknown','message':'超时待核查'}}
+    workflow.record_tool_result(turn,call['id'],initial)
+    assert receipts.load(turn,registry.context.user_id,call['id'])['data']==ticket
+    assert workflow.load_tool_outcome(turn,call['id'])==initial
+
+
+@pytest.mark.mysql
 @pytest.mark.parametrize('mutation',['user','description','definition','refund'])
 def test_chat_write_rejects_forged_identity_or_changed_confirmation(test_database,mutation):
     workflow,receipts,turn,registry,call,grant=prepared(test_database)

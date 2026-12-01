@@ -80,8 +80,13 @@ class ToolSystem:
             for tool in tools:candidates.setdefault(tool.name,[]).append((server,tool))
         names={d.key.name for d in catalog.snapshot().definitions}
         for name,entries in candidates.items():
-            if name in names or len(entries)>1:
+            if name in names:
                 diagnostics.append({'tool':name,'error':'name_collision'});continue
+            if len(entries)>1:
+                diagnostics.append({'tool':name,'error':'name_collision'})
+                entries=[(server,tool) for server,tool in entries
+                         if policy.for_key(ToolKey('mcp',name,server)).access=='read']
+                if len(entries)!=1:continue
             server,tool=entries[0]
             try:catalog.register(mcp_definition(tool,server,policy.for_key(ToolKey('mcp',name,server))))
             except (ValueError,TypeError) as exc:diagnostics.append({'server':server,'tool':name,'error':'invalid_schema'})

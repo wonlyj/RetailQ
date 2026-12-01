@@ -10,8 +10,7 @@ def error_payload(code, message, **extra):
 def format_result(value: object, policy: ToolPolicy) -> dict:
     if isinstance(value,dict) and value.get('isError'):
         return error_payload('tool_execution_failed','外部工具报告执行失败，请核查后重试。')
-    if value is None or value==[] or (isinstance(value,dict) and value.get('found') is False):
-        return {**error_payload('not_found','没有查到匹配记录，请核实查询条件。'),'data':value}
+    empty = value is None or value == [] or (isinstance(value,dict) and value.get('found') is False)
     if isinstance(value,dict):
         data={k:v for k,v in value.items() if not policy.result_fields or k in policy.result_fields}
         for key,mapping in (policy.enum_labels or {}).items():
@@ -20,4 +19,6 @@ def format_result(value: object, policy: ToolPolicy) -> dict:
     encoded=json.dumps(data,ensure_ascii=False,allow_nan=False,default=str)
     if len(encoded)>12000:
         data={'summary':encoded[:11900],'truncated':True}
+    if empty:
+        return {**error_payload('not_found','没有查到匹配记录，请核实查询条件。'),'data':data}
     return {'ok':True,'data':data}

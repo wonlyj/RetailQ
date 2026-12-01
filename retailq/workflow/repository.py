@@ -48,8 +48,8 @@ class WorkflowRepository:
     def load_tool_outcome(self,turn,call_id):
         from retailq.conversation_context.audit import ReceiptAudit
         with self.database.sessions() as session:
-            self._turn(session,turn,None)
-            return ReceiptAudit.load_in_session(session,turn.conversation_id,call_id)
+            row=self._turn(session,turn,None)
+            return row.payload.get('tool_results',{}).get(call_id) or ReceiptAudit.load_in_session(session,turn.conversation_id,call_id)
 
     @database_errors
     def latest_turn(self,cid,user_id):
@@ -206,7 +206,10 @@ class WorkflowRepository:
         with self.database.sessions.begin() as session:
             row=self._turn(session,turn,None)
             if call_id not in row.payload.get('tool_requests',{}):raise ServiceError('missing_tool_request',409,'缺少工具申请。')
-            existing=ReceiptAudit.load_in_session(session,turn.conversation_id,call_id)
+            if call_id in row.payload.get('chat_confirmations',{}):
+                existing=row.payload.get('tool_results',{}).get(call_id)
+            else:
+                existing=ReceiptAudit.load_in_session(session,turn.conversation_id,call_id)
             if existing is not None and existing!=payload:raise ServiceError('workflow_tool_conflict',409,'工具回执身份冲突。')
             row.payload={**row.payload,'tool_results':{**row.payload.get('tool_results',{}),call_id:payload},
                          'tool_result_contents':{**row.payload.get('tool_result_contents',{}),call_id:json.dumps(payload,ensure_ascii=False)}}

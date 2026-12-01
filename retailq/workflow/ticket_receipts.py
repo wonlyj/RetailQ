@@ -22,6 +22,20 @@ def resume_claim(payload,interrupt_id):
     return payload.get('resume_claims',{}).get(interrupt_id) or payload.get('resume_claim',{})
 
 
+def committed_ticket(payload, interrupt_id, *, request_key=None, selection=None):
+    claim = resume_claim(payload, interrupt_id)
+    if claim.get('interrupt_id') != interrupt_id or claim.get('selection', {}).get('confirm') is not True:
+        return None
+    if request_key is not None and (claim.get('request_key') != request_key or claim['selection'] != selection):
+        return None
+    for call_id, grant in payload.get('chat_confirmations', {}).items():
+        if grant.get('interrupt_id') == interrupt_id:
+            result = payload.get('chat_tool_results', {}).get(call_id, {})
+            if result.get('ok'):
+                return result['data']['ticket_no']
+    return None
+
+
 class ChatTicketReceipts:
     def __init__(self,database):self.database=database
 
@@ -53,7 +67,8 @@ class ChatTicketReceipts:
                 raise denied()
             evidence=self.evidence_in_session(session,row)
             if (evidence is None or not evidence.description or evidence.description!=call['args'].get('description')
-                    or call['args'].get('ticket_type') not in ('售后','投诉','咨询')):raise denied()
+                    or evidence.ticket_type!=call['args'].get('ticket_type')
+                    or evidence.ticket_type not in ('售后','投诉','咨询')):raise denied()
             grant=ConfirmationGrant('chat',turn.conversation_id,user_id,turn.turn_id,call['id'],
                 arguments_hash(call['args']),definition_hash,interrupt_id)
             confirmations={**row.payload.get('chat_confirmations',{})}

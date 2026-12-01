@@ -40,8 +40,12 @@ async def run(args):
     messages = [SystemMessage(content=prompt),
                 HumanMessage(content=args.question)]
     try:
+        from retailq.tools.mcp import ToolSystem
+        system=ToolSystem(settings)
+        context=ToolContext(0,'bare-demo')
+        registry=build_registry(None,context,settings,snapshot=await system.discover(context))
         result = await run_bare_agent({'raw_question':args.question,'messages':messages},
-            AgentSteps(gateway,build_registry(None,ToolContext(0,'bare-demo'),settings),settings,emit))
+            AgentSteps(gateway,registry,settings,emit))
         print(json.dumps({'status':result['status'],'steps':result['agent']['step'],
                           'model_calls':result['agent']['model_calls']},ensure_ascii=False))
         return 0 if result['finish_reason']=='stop' else 1

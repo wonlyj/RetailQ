@@ -73,7 +73,7 @@ def test_blocked_summary_does_not_delay_actual_chat_done(test_database,tmp_path,
     from tests.test_chat_api import parse_sse
     entered,release=Event(),Event()
     peer=WorkflowUpstream('zero');peer.intent='闲聊'
-    with run_server(peer.app) as url,TestClient(create_app(chat_settings(url,context_window_tokens=18000,
+    with run_server(peer.app) as url,TestClient(create_app(chat_settings(url,context_window_tokens=20000,
             workflow_checkpoint_path=str(tmp_path/'async.sqlite')))) as client:
         runtime=client.app.state.chat_service.runtime
         async def blocked(*args,**kwargs):

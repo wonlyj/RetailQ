@@ -119,7 +119,7 @@ class ChatService:
                 yield ChatEvent('tool_status',{**status,'status':'running'})
                 outcome = await turn.registry.execute(call)
                 if call['name'] == 'query_faq' and (getattr(self.repository, 'rag_retrieve', None) is not None or getattr(self.repository, 'rag_required', False)):
-                    if not outcome.payload['ok']:
+                    if not outcome.payload['ok'] and outcome.payload['error']['code']!='not_found':
                         raise ServiceError(outcome.payload['error']['code'],503,outcome.payload['error']['message'])
                     async for event in self._rag_answer(turn, call, outcome):
                         yield event

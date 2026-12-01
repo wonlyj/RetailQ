@@ -19,9 +19,15 @@ logger=logging.getLogger('retailq.tools')
 
 
 def transient_failure(exc):
+    if isinstance(exc, ExceptionGroup):
+        return all(transient_failure(child) for child in exc.exceptions)
+    return isinstance(exc, (ConnectionError, TimeoutError, httpx.NetworkError, httpx.TimeoutException))
+
+
+def timeout_failure(exc):
     if isinstance(exc,ExceptionGroup):
-        return bool(exc.exceptions) and all(transient_failure(child) for child in exc.exceptions)
-    return isinstance(exc,(ConnectionError,httpx.TransportError))
+        return all(timeout_failure(child) for child in exc.exceptions)
+    return isinstance(exc,(TimeoutError,httpx.TimeoutException))
 
 
 class ToolEngine:
@@ -128,7 +134,12 @@ class ToolEngine:
                     transient=transient_failure(exc)
                     if not write and transient and attempt+1<attempts:
                         retries+=1;await asyncio.sleep(.05);continue
-                    outcome=ToolOutcome(error_payload('tool_execution_failed','工具执行未成功，请稍后重试。'));return outcome
+                    if timeout_failure(exc):
+                        status='超时'
+                        outcome=ToolOutcome(error_payload('tool_timeout','查询工具超时，请稍后重试。'))
+                    else:
+                        outcome=ToolOutcome(error_payload('tool_execution_failed','工具执行未成功，请稍后重试。'))
+                    return outcome
         finally:
             if self.audit is not None:
                 record=ToolAuditRecord(tool_name=str(call.get('name','unknown')),tool_source=definition.key.source if definition else 'builtin',
@@ -142,4 +153,3 @@ class ToolEngine:
 
     async def drain(self):
         if self.pending:await asyncio.gather(*tuple(self.pending),return_exceptions=True)
-        if self.audit is not None:await self.audit.drain()

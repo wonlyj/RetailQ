@@ -131,6 +131,7 @@ $RunDir = 'artifacts/evals/ch06/run-' + (Get-Date -Format yyyyMMdd-HHmmss)
 
 API→WorkflowChatService→LangGraph/AgentSteps→原ToolRegistry/ModelGateway→Repository/MySQL；独立SQLite checkpointer。第五章显式新增workflow_turns/actions两张元数据表；工单写入与成功工具回执同事务，不再绑定转人工。模型等待不占数据库连接。
 
+- 第8章：[工具系统启动与演示](docs/ch08-tool-system.md)、[验收结果](docs/ch08-evaluation.md)、[开发记录](dev-notes/ch08.md)。
 - 第6章：[设计](docs/superpowers/specs/2026-11-09-ch06-router-design.md)、[计划](docs/superpowers/plans/2026-11-09-ch06-router.md)、[开发记录](dev-notes/ch06.md)；浏览器点击待用户反馈。
 - 第5章设计/计划：docs/superpowers/specs/2026-11-05-ch05-workflow-agent-design.md、docs/superpowers/plans/2026-11-05-ch05-workflow-agent.md
 - 第5章开发记录：[dev-notes/ch05.md](dev-notes/ch05.md)；2026-11-06用户已按人工指南执行完成，反馈无报错。

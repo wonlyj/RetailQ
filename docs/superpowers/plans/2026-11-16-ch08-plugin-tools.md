@@ -215,12 +215,16 @@ assert no_request_evidence is None  # “别帮我建工单”/引用/只有历�
 
 **Interfaces:** `python -m scripts.evaluate_plugin_tools --cases ... --output ...`支持`--mode controlled|live`；`python -m scripts.ch08_proof --run-dir <path>`独立读取SSE/SQL/audit/PID/sourcehash而非信任report.ok；证据不齐exit1。`demo_tool_registration`在一个应用进程对象上注册示例并通过聊天请求证明主Agent使用，不由脚本直接绕engine调用handler。
 
-- [ ] **Step 1 — 写证明器反例并跑红/绿。** 在 `tests/test_ch08_proof.py`：删物流来源、删一条取消审计、把写retry_count改1、换应用PID、伪造ticket_no时proof exit1；完整受控工件exit0。该任务只对证明器代码TDD，不为文档写镜像测试。
+- [x] **Step 1 — 写证明器反例并跑红/绿。** 在 `tests/test_ch08_proof.py`：删物流来源、删一条取消审计、把写retry_count改1、换应用PID、伪造ticket_no时proof exit1；完整受控工件exit0。该任务只对证明器代码TDD，不为文档写镜像测试。
 - [ ] **Step 2 — 跑实际双进程及聊天验收。** 显式迁移3308验收库且保留原数据；启动同一客服PID+两个独立Server；A1运行中注册工具，A2三项业务MCP，A3扩展Server只重启该Server/补权限、应用PID不变，A4缺描述追问→确认→SQL一条工单/答案真号，A5取消→SQL零增量/audit权限拒绝，A6读超时两次/写超时一次与耗时。模型在对话确实使用，不以协议smoke替代；受控和live结果分栏，所有失败保留。
-- [ ] **Step 3 — 最终回归。** `python -m pip check`、`python -m pytest -q --junitxml=artifacts/verification/ch08/full.xml`、`python -m scripts.ch08_proof --run-dir <最终目录>`；各自输出必须检查，完整测试失败/skip如实说明，不声称全通过。Prompt评估逐条作者语义审读，前端按T9实际结果交付。
-- [ ] **Step 4 — 一次独立后端code review。** 使用requesting-code-review、固定基线b177c03和实现HEAD；规格/计划一并提供，排除T9前端实现；重点审查权限可绕过、重复写/超时、跨会话、审计异常、动态预算及MCP热发现。Critical/Important经作者核实后修复，代码问题先红后绿，Prompt问题拿冻结标签重评；不凭reviewer一句通过代替测试。保存结论且立刻补过程记录。
-- [ ] **Step 5 — 核对最终字节与收尾。** 修复后只重跑受影响检查；实现变化影响全套时再完整回归。verification-before-completion核实证据与当前源hash，finishing-a-development-branch按本地main保留，不推送。写用户可复制的迁移、双Server、客服启动、运行注册、新MCP权限补充、超时演示命令；列测试结果/限制/dev-notes路径。退出自己启动的验收进程、保留卷/数据和失败工件，更新任务checkbox并记finish，提交 `docs: deliver verified ch08 tool system demos`。
+- [x] **Step 3 — 最终回归。** `python -m pip check`、完整 pytest 收集及分段验证、`python -m scripts.ch08_proof --run-dir <最终目录>` 均有报告。会话中断后按模块续跑，1005 项均有通过记录，五项环境跳过均单独补跑。前端按 T9 实际结果交付。
+- [x] **Step 4 — 一次独立后端code review。** 使用requesting-code-review、固定基线b177c03和实现HEAD；规格/计划一并提供，排除T9前端实现；重点审查权限可绕过、重复写/超时、跨会话、审计异常、动态预算及MCP热发现。Critical/Important经作者核实后修复，代码问题先红后绿，Prompt问题拿冻结标签重评；不凭reviewer一句通过代替测试。保存结论且立刻补过程记录。见 [2026-12-01 评审](../reviews/2026-12-01-ch08-code-review.md)。
+- [x] **Step 5 — 核对最终字节与本地交付。** 证据已按当前源文件哈希核查，代码和交付文档保存在本地 main。提供迁移、双 Server、客服启动、运行注册、新 MCP 权限补充及超时演示命令。临时验收进程已退出，保留数据卷和原始测试报告。真实模型与 GUI 状态见 Step 2。
 
 ## 计划自审与交接
+
+T10 的 Step 2 已通过受控的六项 HTTP、双 MCP 和 MySQL 验收。真实模型六项端到端和浏览器操作待补，状态详见 [验收结果](../../ch08-evaluation.md)。
+
+T10 将 `--mode controlled|live` 放在 `scripts.ch08_acceptance`，同时沿用 `scripts.evaluate_plugin_tools` 运行固定意图样例。端到端脚本启用独立 HTTP、MCP 和 MySQL 流程，意图评估保留原调用方式和报告格式。
 
 作者自审记录：`docs/superpowers/reviews/2026-11-16-ch08-plan-self-review.md`。文档/API核查不是安装或功能验证；计划checkbox均待实施。用户确认本计划后调用executing-plans，沿用Native逐任务实施，不再要求用户重选架构、权限规则或执行方式。

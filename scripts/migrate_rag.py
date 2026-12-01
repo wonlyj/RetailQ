@@ -6,18 +6,27 @@ import re
 from sqlalchemy import inspect
 
 from retailq.errors import ServiceError
-from retailq.knowledge.rag_models import FaithCase, LowConfidenceQuestion
+from retailq.knowledge.rag_models import FLYWHEEL_POOL_COLUMNS, FaithCase, LowConfidenceQuestion
 from scripts.migrate_knowledge import verify
 
 DDL_SHA256 = '8840159feb482e325db6b052e99eb646e1758d7bfe3489d7ab184e535b0df118'
 
 
 def verify_rag_table(connection, table) -> None:
-    verify(connection, table)
+    original_pool = table is LowConfidenceQuestion.__table__ and not FLYWHEEL_POOL_COLUMNS.intersection(
+        column['name'] for column in inspect(connection).get_columns(table.name)
+    )
+    excluded_indexes = {'idx_matched_review_id'} if original_pool else set()
+    verify(
+        connection, table,
+        excluded_columns=FLYWHEEL_POOL_COLUMNS if original_pool else (),
+        excluded_indexes=excluded_indexes,
+        excluded_foreign_keys={'fk_lcq_review'} if original_pool else (),
+    )
     actual = {(index['name'], tuple(index['column_names']), bool(index.get('unique')))
               for index in inspect(connection).get_indexes(table.name)}
     expected = {(index.name, tuple(column.name for column in index.columns), bool(index.unique))
-                for index in table.indexes}
+                for index in table.indexes if index.name not in excluded_indexes}
     if not expected <= actual:
         raise ServiceError('knowledge_schema_mismatch', 409, f'知识表 {table.name} 索引结构不符合原始DDL。')
 

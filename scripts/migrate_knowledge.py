@@ -9,11 +9,13 @@ from retailq.errors import ServiceError
 from retailq.knowledge.models import KnowledgeChunk, QAStaging
 
 
-def verify(connection,table):
+def verify(connection,table,*,excluded_columns=(),excluded_indexes=(),excluded_foreign_keys=()):
     inspector=inspect(connection)
     columns={c['name']:c for c in inspector.get_columns(table.name)}
-    valid=set(columns)==set(table.columns.keys())
+    valid=set(columns)==set(table.columns.keys())-set(excluded_columns)
     for name,column in table.columns.items():
+        if name in excluded_columns:
+            continue
         actual=columns.get(name)
         if actual is None:
             valid=False
@@ -22,16 +24,19 @@ def verify(connection,table):
         actual_type=actual['type'].compile(dialect=connection.dialect).lower()
         valid &= expected_type==actual_type and column.nullable==actual['nullable']
         def normalized_default(value):
-            return str('' if value is None else value).strip("'\"").lower().replace('()','')
+            normalized=str('' if value is None else value).strip("'\"").lower().replace('()','')
+            return '' if normalized=='null' else normalized
         expected_default=column.server_default.arg if column.server_default is not None else None
         valid &= normalized_default(actual.get('default'))==normalized_default(expected_default)
         if column.primary_key:
             valid &= bool(actual.get('autoincrement'))
-    expected_indexes={(index.name,tuple(c.name for c in index.columns)) for index in table.indexes}
+    expected_indexes={(index.name,tuple(c.name for c in index.columns)) for index in table.indexes
+                      if index.name not in excluded_indexes}
     actual_indexes={(i['name'],tuple(i['column_names'])) for i in inspector.get_indexes(table.name)}
     valid &= expected_indexes <= actual_indexes
     foreign={(tuple(f['constrained_columns']),f['referred_table'],tuple(f['referred_columns']),f['options'].get('ondelete')) for f in inspector.get_foreign_keys(table.name)}
-    expected={(tuple(c.name for c in fk.columns),fk.referred_table.name,tuple(e.column.name for e in fk.elements),fk.ondelete) for fk in table.foreign_key_constraints}
+    expected={(tuple(c.name for c in fk.columns),fk.referred_table.name,tuple(e.column.name for e in fk.elements),fk.ondelete)
+              for fk in table.foreign_key_constraints if fk.name not in excluded_foreign_keys}
     valid &= foreign == expected
     valid &= inspector.get_pk_constraint(table.name)['constrained_columns']==['id']
     if not valid:

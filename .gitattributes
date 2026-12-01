@@ -3,3 +3,4 @@ db/init/05-workflow.sql -text
 db/init/06-ticket-type.sql -text
 db/init/07-context.sql -text
 db/init/08-tool-audit.sql -text
+db/init/09-flywheel.sql -text

@@ -47,6 +47,8 @@ def reset_isolated_database(settings):
     migrate_context(database,Path('db/init/07-context.sql'))
     from scripts.migrate_tools import migrate_tools
     migrate_tools(database,Path('db/init/08-tool-audit.sql'))
+    from scripts.migrate_flywheel import DDL_PATH, migrate_flywheel
+    migrate_flywheel(database, DDL_PATH)
     with database.sessions.begin() as session:
         inspector = inspect(session.connection())
         session.execute(text('DELETE FROM tool_audit_logs'))
@@ -56,6 +58,8 @@ def reset_isolated_database(settings):
         for name in ('low_confidence_questions', 'faith_cases'):
             if inspector.has_table(name):
                 session.execute(text(f'DELETE FROM {name}'))
+        session.execute(text('DELETE FROM review_queue'))
+        session.execute(text('DELETE FROM eval_runs'))
         session.execute(text('UPDATE knowledge_chunks SET prev_chunk_id=NULL, next_chunk_id=NULL'))
         for name in ('qa_extraction_staging', 'knowledge_chunks'):
             session.execute(text(f'DELETE FROM {name}'))

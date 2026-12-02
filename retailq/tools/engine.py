@@ -85,6 +85,11 @@ class ToolEngine:
             except Exception:return outcome
 
     async def execute(self,call,*,grant=None,denial_reason=None):
+        from retailq.observability.tracing import observe_step
+        with observe_step('tool-execution', kind='tool', input=call) as observation:
+            return await self._execute(call, grant=grant, denial_reason=denial_reason, observation=observation)
+
+    async def _execute(self, call, *, grant, denial_reason, observation):
         start=time.monotonic();retries=0;status='失败';definition=None;outcome=None
         try:
             preflight=self.preflight(call);definition=preflight.definition
@@ -141,6 +146,10 @@ class ToolEngine:
                         outcome=ToolOutcome(error_payload('tool_execution_failed','工具执行未成功，请稍后重试。'))
                     return outcome
         finally:
+            observation(output=outcome.payload if outcome else None, metadata={
+                'status': status, 'retries': retries, 'durationMs': max(0, int((time.monotonic() - start) * 1000)),
+                'tool': str(call.get('name', 'unknown')),
+            })
             if self.audit is not None:
                 record=ToolAuditRecord(tool_name=str(call.get('name','unknown')),tool_source=definition.key.source if definition else 'builtin',
                     status=status,conversation_id=self.context.conversation_id or None,tool_call_id=call.get('id'),

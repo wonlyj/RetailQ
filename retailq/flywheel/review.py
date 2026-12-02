@@ -63,22 +63,41 @@ class FlywheelApprovalStore:
         self.review_store._write(self._path(receipt.review_id), receipt)
 
     @database_errors
-    def approved_ids(self):
+    def _resolved_ids(self, *, staged_only):
         directory = self.review_store._path('flywheel')
         receipts = [self.get(int(path.stem)) for path in directory.glob('*.json') if path.stem.isdecimal()]
         ids = []
         with self.database.sessions() as session:
             for receipt in receipts:
-                if receipt is None or receipt.chunk_id is None:
+                if receipt is None:
                     continue
                 review = session.get(ReviewQueueItem, receipt.review_id)
-                chunk = session.get(KnowledgeChunk, receipt.chunk_id)
                 if (review is None or review.review_status not in ('待审', '通过')
-                        or review.normalized_question != receipt.question
-                        or chunk is None or record(chunk).draft != receipt.draft()):
+                        or review.normalized_question != receipt.question):
                     raise _conflict()
+                if receipt.chunk_id is None:
+                    chunks = session.scalars(select(KnowledgeChunk).where(
+                        KnowledgeChunk.section_path == _marker(receipt.review_id),
+                    )).all()
+                    if not chunks and review.review_status == '待审':
+                        continue
+                    if len(chunks) != 1:
+                        raise _conflict()
+                    chunk = chunks[0]
+                else:
+                    chunk = session.get(KnowledgeChunk, receipt.chunk_id)
+                if chunk is None or record(chunk).draft != receipt.draft():
+                    raise _conflict()
+                if staged_only and review.review_status == '通过':
+                    continue
                 ids.append(chunk.id)
         return tuple(ids)
+
+    def approved_ids(self):
+        return self._resolved_ids(staged_only=False)
+
+    def staged_ids(self):
+        return self._resolved_ids(staged_only=True)
 
 
 def _summary(row):

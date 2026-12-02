@@ -37,6 +37,7 @@ from retailq.schemas import AfterSalesResult, ExtractRequest
 from retailq.knowledge.runtime import KnowledgeRuntime
 from retailq.knowledge.scheduler import DailyKnowledgeScheduler
 from retailq.knowledge.review_jobs import ReviewJobs
+from retailq.observability.tracing import TraceRuntime
 
 
 def get_gateway(request: Request) -> ModelGateway:
@@ -55,12 +56,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(application: FastAPI):
         from retailq.conversation_context.logging import configure_context_logging
         configure_context_logging()
-        gateway=database=knowledge=scheduler=service=jobs=workflow_context=action_service=tool_system=None
+        gateway=database=knowledge=scheduler=service=jobs=workflow_context=action_service=tool_system=tracing=None
         application.state.knowledge_failure=None
         application.state.workflow_failure=None
         application.state.workflow_repository=None
         application.state.ticket_actions=None
         try:
+            tracing = TraceRuntime.from_settings(settings)
             gateway = OpenAIModelGateway(settings) if settings.is_ready else None
             application.state.gateway = gateway
             database = Database(settings) if settings.is_database_configured else None
@@ -99,7 +101,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 application.state.workflow_repository=workflow_repository
                 workflow_context=WorkflowRuntime.open(settings,workflow_repository,repository,gateway,knowledge,
                     DynamicConfidencePolicy(settings) if knowledge else None,
-                    knowledge.coordinator if knowledge else Coordinator.for_settings(settings,bind_knowledge=False),tool_system=tool_system)
+                    knowledge.coordinator if knowledge else Coordinator.for_settings(settings,bind_knowledge=False),
+                    tool_system=tool_system, **({'trace_runtime': tracing} if tracing.callbacks else {}))
                 try:
                     runtime=await workflow_context.__aenter__()
                     service=WorkflowChatService(runtime)
@@ -137,8 +140,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                                         if tool_system is not None:await tool_system.aclose()
                                         if database is not None:database.close()
                                     finally:
-                                        if gateway is not None:
-                                            with anyio.move_on_after(5,shield=True):await gateway.aclose()
+                                        try:
+                                            if gateway is not None:
+                                                with anyio.move_on_after(5,shield=True):await gateway.aclose()
+                                        finally:
+                                            if tracing is not None:await tracing.aclose()
 
     application = FastAPI(title="RetailQ", version="0.3.0", lifespan=lifespan)
     application.state.settings = settings

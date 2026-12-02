@@ -22,6 +22,7 @@ from retailq.model_output import ModelTextBuffer, require_plain_model_text
 from retailq.schemas import AfterSalesResult
 from retailq.workflow.contracts import AgentDecision, UsageCharge, parse_actions, usage_charge
 from retailq.conversation_context.logging import capture_context_request
+from retailq.observability.tracing import tracing_enabled_for_turn
 
 
 @dataclass(frozen=True)
@@ -201,6 +202,8 @@ class OpenAIModelGateway:
         try:
             async with asyncio.timeout(self.settings.model_timeout_seconds):
                 options = {'max_tokens':max_tokens} if max_tokens is not None else {}
+                if self.settings.langfuse_stream_usage and tracing_enabled_for_turn():
+                    options['stream_usage'] = True
                 if (urlparse(self.settings.openai_base_url or '').hostname=='api.deepseek.com'
                         and (self.settings.openai_model or '').lower().startswith('deepseek')
                         and any(isinstance(m,AIMessage) and m.tool_calls for m in messages)):

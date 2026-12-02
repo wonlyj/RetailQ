@@ -16,6 +16,7 @@ from retailq.api.sources import public_citation
 from retailq.context import prepare_tool_chat
 from retailq.errors import ServiceError
 from retailq.gateway import public_error
+from retailq.observability.tracing import TraceRuntime
 from retailq.services.chat import ChatEvent
 from retailq.tools.runtime import ToolContext,build_registry
 from retailq.workflow.agent import stage_reserve
@@ -54,6 +55,7 @@ class WorkflowChatService:
         self.repository=runtime.chat_repository
         self.workflow_repository=runtime.repository
         self.gateway,self.settings,self.coordinator=runtime.gateway,runtime.settings,runtime.coordinator
+        self.tracing = getattr(runtime, 'tracing', None) or TraceRuntime()
         self.busy=set();self.background=set()
         self.prompt=(Path(__file__).resolve().parents[1]/'prompts/workflow_agent.txt').read_text(encoding='utf-8')
         self.pending_turns=PendingTurns(self.workflow_repository,runtime)
@@ -265,8 +267,16 @@ class WorkflowChatService:
         queue=asyncio.Queue(maxsize=1)
         async def produce():
             try:
-                async with aclosing(turn.graph.astream(turn.state,config,stream_mode='custom',durability='sync')) as stream:
-                    async for event in stream:await queue.put(event)
+                phase = 'resume' if isinstance(turn.state, Command) else 'chat'
+                prior = {}
+                if phase == 'resume' and self.tracing.client is not None:
+                    prior = (await turn.graph.aget_state(config)).values
+                    if prior.get('turn_id') != turn.ref.turn_id:
+                        prior = {}
+                with self.tracing.turn(turn.ref.turn_id, conversation_id=turn.conversation_id, phase=phase,
+                                       intent=prior.get('intent'), confidence=prior.get('confidence')):
+                    async with aclosing(turn.graph.astream(turn.state,config,stream_mode='custom',durability='sync')) as stream:
+                        async for event in stream:await queue.put(event)
             except Exception as exc:await queue.put(exc)
             await queue.put(None)
         task=asyncio.create_task(produce())

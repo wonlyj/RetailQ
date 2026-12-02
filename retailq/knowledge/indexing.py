@@ -130,6 +130,13 @@ class IndexBuilder:
                 rows = self.repository.get_chunks(list(ids))
                 if set(rows) != set(ids) or any(not is_active(rows[i], snapshot) for i in ids):
                     raise ServiceError('knowledge_review_conflict', 409, '已发布知识与审核回执不一致。')
+                store = self.store_factory(snapshot.collection)
+                try:
+                    fingerprints = dict(snapshot.fingerprints)
+                    if not store.exists() or store.fingerprints(list(ids)) != {i: fingerprints[i] for i in ids}:
+                        raise ServiceError('knowledge_vectorize_incomplete', 503, '活动索引未返回审核知识，请先修复索引。')
+                finally:
+                    store.close()
                 return
             ids = tuple(i for i in ids if i not in snapshot.active_ids)
             path = self.corpus._path('builds', build_id + '.json')

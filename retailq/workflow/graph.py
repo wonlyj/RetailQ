@@ -12,6 +12,7 @@ from retailq.api.source_schemas import CitationRecord
 from retailq.services.chat import ChatEvent
 from retailq.workflow.classification import COMPLAINT_REPLY,SMALLTALK_REPLY
 from retailq.errors import ServiceError
+from retailq.observability.tracing import set_turn_intent
 from retailq.workflow.contracts import WorkflowState,TurnRef
 from retailq.workflow.evidence import validate_answer_references
 from retailq.workflow.sql import write_sql
@@ -23,13 +24,16 @@ def emit(event):
     get_stream_writer()({'event':event.event,'data':event.data})
 
 
-def build_graph(agent,classifier,evidence,repository,checkpointer,*,query_steps=None,order_steps=None):
+def build_graph(agent,classifier,evidence,repository,checkpointer,*,query_steps=None,order_steps=None,callbacks=()):
     graph=StateGraph(WorkflowState)
 
     async def resolve(state):
         if query_steps is None:raise ServiceError('router_unavailable',503,'分流器尚未就绪。')
         return await query_steps.resolve(state)
-    async def intent(state): return await classifier.classify(state)
+    async def intent(state):
+        patch = await classifier.classify(state)
+        set_turn_intent(patch.get('intent'), patch.get('confidence'))
+        return patch
     async def route(state): return {}
     async def retrieve(state): return await evidence.retrieve(state)
     async def gate(state): return await evidence.gate(state)
@@ -124,4 +128,5 @@ def build_graph(agent,classifier,evidence,repository,checkpointer,*,query_steps=
                                 {'answer':'answer','agent_decide':'agent_decide'})
     for name in ('answer','complaint','smalltalk','fallback'):graph.add_edge(name,'log')
     graph.add_edge('log',END)
-    return graph.compile(checkpointer=checkpointer)
+    compiled = graph.compile(checkpointer=checkpointer)
+    return compiled.with_config({'callbacks': list(callbacks)}) if callbacks else compiled

@@ -17,6 +17,7 @@ from retailq.flywheel.evidence import freeze_retrieved_chunks
 from retailq.knowledge.answer import prepare_bundle, rag_answer_prompt
 from retailq.knowledge.contracts import ChunkDraft
 from retailq.knowledge.retrieval_contracts import EvidenceChunk
+from retailq.observability.tracing import observe_step
 from retailq.tools.runtime import ToolContext,build_registry
 from retailq.workflow.agent import READ_TOOLS,stage_reserve
 from retailq.workflow.budget import BudgetExceeded,BudgetLedger
@@ -83,21 +84,27 @@ class EvidenceSteps:
         except BudgetExceeded:
             raise ServiceError('workflow_budget_exceeded',422,'本轮知识查询预算不足。') from None
         retrieve=partial(self.retriever,question,deadline=deadline) if self.deadline is not None else partial(self.retriever,question)
-        task=asyncio.create_task(asyncio.to_thread(retrieve))
-        self.pending.add(task);task.add_done_callback(self.pending.discard)
-        result=await asyncio.wait_for(asyncio.shield(task),max(0,deadline-time.monotonic()))
+        with observe_step('knowledge-retrieval', kind='retriever', input={'question': question}) as record:
+            task=asyncio.create_task(asyncio.to_thread(retrieve))
+            self.pending.add(task);task.add_done_callback(self.pending.discard)
+            result=await asyncio.wait_for(asyncio.shield(task),max(0,deadline-time.monotonic()))
+            patch = self._freeze(result)
+            record(output=patch['evidence']['raw'])
         ledger.settle(reservation,None)
         agent['usage']=ledger.snapshot()
-        return {'agent':agent, **self._freeze(result)}
+        return {'agent':agent, **patch}
 
     async def retrieve_policy(self,state):
         if self.policy_retriever is None:raise ServiceError('knowledge_not_configured',503,'政策检索未就绪。')
         deadline=min(time.monotonic()+self.settings.knowledge_query_timeout_seconds,self.deadline if self.deadline is not None else float('inf'))
-        task=asyncio.create_task(asyncio.to_thread(self.policy_retriever,state['resolved_question'],
-            queries=tuple(state['queries']),mode=state['policy_mode'],deadline=deadline))
-        self.pending.add(task);task.add_done_callback(self.pending.discard)
-        result=await asyncio.wait_for(asyncio.shield(task),max(0,deadline-time.monotonic()))
-        return self._freeze(result)
+        with observe_step('policy-retrieval', kind='retriever', input={'queries': state['queries']}) as record:
+            task=asyncio.create_task(asyncio.to_thread(self.policy_retriever,state['resolved_question'],
+                queries=tuple(state['queries']),mode=state['policy_mode'],deadline=deadline))
+            self.pending.add(task);task.add_done_callback(self.pending.discard)
+            result=await asyncio.wait_for(asyncio.shield(task),max(0,deadline-time.monotonic()))
+            patch = self._freeze(result)
+            record(output=patch['evidence']['raw'])
+        return patch
 
     async def gate(self,state):
         if self.policy is None and not state.get('policy_mode') and not self.settings.flywheel_enabled:

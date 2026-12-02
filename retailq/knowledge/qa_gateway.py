@@ -13,6 +13,7 @@ from retailq.context import estimate_tokens,require_budget
 from retailq.errors import ServiceError
 from retailq.knowledge.contracts import ConversationSnapshot,QAProposal,DedupGroup
 from retailq.knowledge.review_contracts import CategorySuggestion
+from retailq.observability.tracing import callbacks_for_background
 
 
 class ExtractedItem(BaseModel):
@@ -81,7 +82,8 @@ class OpenAIQAGateway:
             with warnings.catch_warnings():
                 warnings.filterwarnings('error',message='(?s).*Overriding to method=',category=UserWarning)
                 structured=self.model.with_structured_output(schema,method=self.settings.structured_output_method,include_raw=True)
-            output=structured.invoke(messages)
+            config = callbacks_for_background()
+            output=structured.invoke(messages, config=config) if config else structured.invoke(messages)
             raw=output['raw']
             if output.get('parsing_error') or output.get('parsed') is None or raw.tool_calls or raw.additional_kwargs.get('tool_calls') or raw.response_metadata.get('finish_reason')!='stop':
                 raise ValueError('incomplete structured output')

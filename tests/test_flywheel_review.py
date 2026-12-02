@@ -107,7 +107,7 @@ def test_approve_retries_one_sql_chunk_after_vector_failure(test_database, tmp_p
     store = FlywheelApprovalStore(test_database, review_store)
     importer = CorpusImporter(knowledge, corpus, budget, approval_resolver=ReviewApprovalResolver(
         review_store, ReviewRepository(knowledge), extra_approvals=store.approved_ids,
-    ))
+    ), staged_approvals=store.staged_ids)
 
     class Embedding:
         fail = True
@@ -143,16 +143,23 @@ def test_approve_retries_one_sql_chunk_after_vector_failure(test_database, tmp_p
 
         embedding.fail = False
         restarted = ReviewPublisher(test_database, runtime)
+        with test_database.sessions.begin() as session:
+            next_review = ReviewQueueItem(normalized_question='配件怎么购买？', ai_suggested_answer='问客服。')
+            session.add(next_review)
+            session.flush()
+            next_id = next_review.id
+        other = restarted.publish(next_id, '演示规则：联系在线客服。', '配件')
+        assert corpus.active().approved_ids == (other,)
         assert restarted.publish(review_id, '演示规则：有效期一年。', '积分') == original
         assert restarted.publish(review_id, '演示规则：有效期一年。', '积分') == original
-        assert corpus.active().approved_ids == (original,)
+        assert corpus.active().approved_ids == (original, other)
         actual_store = vector_store(corpus.active().collection)
         try:
             assert original in actual_store.fingerprints([original])
         finally:
             actual_store.close()
         with test_database.sessions() as session:
-            assert session.scalars(select(KnowledgeChunk.id)).all() == [original]
+            assert set(session.scalars(select(KnowledgeChunk.id))) == {original, other}
             assert session.get(ReviewQueueItem, review_id).review_status == '通过'
         with pytest.raises(ServiceError):
             restarted.publish(review_id, '改成两年。', '积分')

@@ -136,10 +136,12 @@ class ReviewApprovalResolver:
 
 
 class CorpusImporter:
-    def __init__(self, repository, corpus, budget, *, approved_ids=(), approval_resolver=None, collection_prefix='knowledge'):
+    def __init__(self, repository, corpus, budget, *, approved_ids=(), approval_resolver=None,
+                 staged_approvals=None, collection_prefix='knowledge'):
         self.repository, self.corpus, self.budget = repository, corpus, budget
         self.approved_ids = tuple(approved_ids)
         self.approval_resolver = approval_resolver
+        self.staged_approvals = staged_approvals
         self.collection_prefix = collection_prefix
 
     def prepare(self, manifest: Path, *, operation_id: str) -> CorpusPlan:
@@ -169,7 +171,8 @@ class CorpusImporter:
         confirmed = set(self.approval_resolver() if self.approval_resolver else ())
         if not set(self.approved_ids) <= confirmed:
             raise corpus_error('指定保留知识缺少审核回执。')
-        requested_approved = confirmed | (set(previous.approved_ids) if previous else set())
+        staged = set(self.staged_approvals() if self.staged_approvals else ())
+        requested_approved = (confirmed - staged) | (set(previous.approved_ids) if previous else set())
         rows, approved, retired = self._existing(plan, requested_approved)
         retired = tuple(sorted(set(retired) | (set(previous.retired_ids) if previous else set())))
         fingerprints = tuple(sorted((row.id, content_fingerprint(row.draft)) for row in rows if row.id in approved))
@@ -187,6 +190,7 @@ class CorpusImporter:
         previous_fingerprints = dict(previous.fingerprints) if previous else {}
         previous_retired = set(previous.retired_ids) if previous else set()
         confirmed = set(self.approval_resolver() if self.approval_resolver else ())
+        staged = set(self.staged_approvals() if self.staged_approvals else ())
         approved = set(approved_ids)
         retired = set()
         for row in rows:
@@ -218,7 +222,7 @@ class CorpusImporter:
                     retired.add(row.id)
                 elif row.id not in approved:
                     raise corpus_error('存在未知来源版本，请先核查。')
-            elif row.id not in approved:
+            elif row.id not in approved and row.id not in staged:
                 raise corpus_error('知识块缺少已确认的来源或审核依据。')
         known_ids = {row.id for row in rows if (row.draft.section_path in _KNOWN_LEGACY and
                      (row.draft.category, row.draft.questions, row.draft.answer) == _KNOWN_LEGACY[row.draft.section_path] and

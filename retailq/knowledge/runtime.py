@@ -21,6 +21,7 @@ from retailq.knowledge.review_preparation import ReviewPreparation, processed_so
 from retailq.knowledge.review_queries import ReviewQueries
 from retailq.knowledge.review_repository import ReviewRepository
 from retailq.knowledge.review_store import AuditLock, ReviewStore, review_error
+from retailq.observability.provider_http import ObservedProviderHTTP
 
 
 class MaintenanceLease:
@@ -122,6 +123,7 @@ class KnowledgeRuntime:
                     def __exit__(self,*args): pass
                 owner=Owner(root)
                 embedding=stack.enter_context(SiliconFlowEmbedding(settings,budget))
+                embedding.http = ObservedProviderHTTP(embedding.http, 'embedding')
                 identity={'provider':'siliconflow','model':settings.embedding_model,'endpoint':settings.embedding_base_url.rstrip('/'),
                     'dimension':'1024','metric':'COSINE','text_template_version':'1','normalization_version':'l2-v1',
                     'tokenizer_revision':TOKENIZER_REVISION,'tokenizer_sha256':TOKENIZER_SHA256,'schema_version':'2-bm25-chinese'}
@@ -139,6 +141,7 @@ class KnowledgeRuntime:
                 flywheel_approvals = FlywheelApprovalStore(database, instance.review_store)
                 importer=CorpusImporter(repository,corpus,budget,approval_resolver=ReviewApprovalResolver(
                                         instance.review_store,instance.review_repository,extra_approvals=flywheel_approvals.approved_ids),
+                                        staged_approvals=flywheel_approvals.staged_ids,
                                         collection_prefix=settings.milvus_collection_prefix)
                 builder=IndexBuilder(repository,corpus,importer,coordinator,embedding,
                     lambda name:MilvusKnowledgeStore(settings.milvus_uri,identity,collection=name))
@@ -174,12 +177,20 @@ class KnowledgeRuntime:
             with self._operation():return self.service.search_faq(keyword)
         finally:self._read_slots.release()
 
+    def new_reranker(self):
+        from retailq.knowledge.rerank import Reranker
+
+        settings = self.settings
+        reranker = Reranker(settings.rerank_base_url, settings.effective_rerank_key,
+                            proxy=settings.rerank_proxy.get_secret_value(), timeout_seconds=settings.rerank_timeout_seconds)
+        reranker.client = ObservedProviderHTTP(reranker.client, 'rerank')
+        return reranker
+
     def retrieve(self, question, *, strategy='hybrid_rerank', category=None, category_prefix=None, content_type=None, deadline=None):
         import json, time
         from retailq.knowledge.query import QueryNormalizer
         from retailq.knowledge.retrieval import RetrievalEngine
         from retailq.knowledge.retrieval_contracts import RetrievalFilters
-        from retailq.knowledge.rerank import Reranker
         if not self._read_slots.acquire(blocking=False):raise ServiceError('knowledge_busy',503,'知识查询繁忙，请稍后重试。')
         try:
             with self._operation():
@@ -194,8 +205,7 @@ class KnowledgeRuntime:
                 reranker=None
                 try:
                     if strategy=='hybrid_rerank':
-                        reranker=Reranker(self.settings.rerank_base_url,self.settings.effective_rerank_key,
-                                          proxy=self.settings.rerank_proxy.get_secret_value(),timeout_seconds=self.settings.rerank_timeout_seconds)
+                        reranker = self.new_reranker()
                     with self.vectors.open(snapshot.collection) as store:
                         engine=RetrievalEngine(self.service.repository,self.embedding,store,reranker)
                         return engine.retrieve(understood,snapshot,strategy,RetrievalFilters(category,content_type,category_prefix),deadline=deadline)
@@ -206,7 +216,6 @@ class KnowledgeRuntime:
     def retrieve_policy(self,question,*,queries,mode,deadline):
         import time
         from retailq.knowledge.retrieval import RetrievalEngine
-        from retailq.knowledge.rerank import Reranker
         from retailq.knowledge.policy_retrieval import PolicyRetriever
         if not self._read_slots.acquire(blocking=False):raise ServiceError('knowledge_busy',503,'政策查询繁忙。')
         try:
@@ -217,8 +226,7 @@ class KnowledgeRuntime:
                 if self.settings.flywheel_enabled:
                     from retailq.flywheel.confidence import resolve_policy_snapshot
                     snapshot = resolve_policy_snapshot(self.settings, self.corpus, snapshot, mode)
-                reranker=Reranker(self.settings.rerank_base_url,self.settings.effective_rerank_key,
-                    proxy=self.settings.rerank_proxy.get_secret_value(),timeout_seconds=self.settings.rerank_timeout_seconds)
+                reranker = self.new_reranker()
                 try:
                     with self.vectors.open(snapshot.collection) as store:
                         engine=RetrievalEngine(self.service.repository,self.embedding,store,None)

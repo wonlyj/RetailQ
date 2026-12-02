@@ -19,6 +19,7 @@ from retailq.workflow.agent import stage_reserve
 import logging
 from sqlalchemy import inspect
 from retailq.errors import ServiceError
+from retailq.observability.tracing import TraceRuntime
 from retailq.workflow.agent import AgentSteps
 from retailq.workflow.classification import IntentClassifier
 from retailq.workflow.contracts import TurnRef
@@ -33,10 +34,11 @@ from retailq.workflow.demo_orders import DemoOrderProvider
 class WorkflowRuntime:
     @classmethod
     @asynccontextmanager
-    async def open(cls,settings,repository,chat_repository,gateway,knowledge,policy,coordinator,*,tool_system=None):
+    async def open(cls,settings,repository,chat_repository,gateway,knowledge,policy,coordinator,*,tool_system=None,trace_runtime=None):
         instance=cls()
         instance.settings,instance.repository,instance.chat_repository=settings,repository,chat_repository
         instance.gateway,instance.policy,instance.coordinator=gateway,policy,coordinator
+        instance.tracing = trace_runtime if trace_runtime is not None else TraceRuntime()
         instance.knowledge_gateway = None
         if tool_system is None:
             from retailq.tools.mcp import ToolSystem
@@ -120,7 +122,8 @@ class WorkflowRuntime:
         queries=QuerySteps(self.gateway,self.settings,deadline=turn.deadline,observer=observer)
         orders=OrderSteps(DemoOrderProvider(),turn.registry,self.repository,turn.ref,deadline=turn.deadline,emit=emit)
         return build_graph(agent,IntentClassifier(self.gateway,self.settings,deadline=turn.deadline,observer=observer),turn.evidence,
-                           self.repository,self.saver,query_steps=queries,order_steps=orders)
+                           self.repository,self.saver,query_steps=queries,order_steps=orders,
+                           callbacks=self.tracing.callbacks)
 
     async def snapshot(self,cid):
         return await build_graph(None,None,None,None,self.saver).aget_state(self.config_for(cid))

@@ -32,6 +32,15 @@ def _scores(row):
     return list(scores.values())[:10]
 
 
+def _archive_matches(archived, current):
+    # Old policy identities also protected final-answer budgets; the archived
+    # retrieval scores only depend on the model endpoints and retrieval code.
+    keys = ('query_hash', 'corpus_hash', 'strategy', 'prompt_hash')
+    return all(archived.get(key) == current[key] for key in keys) and (
+        archived.get('model', '').rsplit('|', 2)[0] == current['model'].rsplit('|', 2)[0]
+    )
+
+
 def collect_archive(*, split: str, source: Path, output: Path, settings: Settings) -> Path:
     raw = (source / 'checkpoint.json').read_bytes()
     manifest = json.loads((source / 'manifest.json').read_bytes())
@@ -40,7 +49,7 @@ def collect_archive(*, split: str, source: Path, output: Path, settings: Setting
     known = identity['policy_identity']
     if (manifest['status'] != 'completed' or identity['split'] != split
             or identity['corpus_hash'] != snapshot.corpus_hash
-            or not any(known == policy_identity(settings, snapshot, STRATEGY, version=version)
+            or not any(_archive_matches(known, policy_identity(settings, snapshot, STRATEGY, version=version))
                        for version in (1, 2))):
         raise ValueError('archive scope or model/retrieval identity does not match the active corpus')
     cases = _cases(split)

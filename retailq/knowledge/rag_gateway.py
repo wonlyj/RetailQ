@@ -10,6 +10,7 @@ from langchain_openai import ChatOpenAI
 
 from retailq.errors import ServiceError
 from retailq.knowledge.answer import EvidenceBundle, RAGDecision, validate_decision
+from retailq.observability.tracing import callbacks_for_background
 from retailq.workflow.contracts import UsageCharge, usage_charge
 
 
@@ -37,19 +38,24 @@ class OpenAIRAGGateway:
         self.http.close()
 
     async def answer(self, bundle: EvidenceBundle) -> RAGDecision:
-        decision, _ = await self.answer_with_usage(bundle, max_tokens=self.settings.max_output_tokens)
+        decision, _ = await self._answer_result(bundle)
         return decision
 
     async def answer_with_usage(self, bundle: EvidenceBundle, *, max_tokens: int) -> tuple[RAGDecision, UsageCharge | None]:
+        return await self._answer_result(bundle, max_tokens=max_tokens)
+
+    async def _answer_result(self, bundle: EvidenceBundle, *, max_tokens: int | None = None):
         try:
             with warnings.catch_warnings():
                 warnings.filterwarnings('error', message='(?s).*Overriding to method=', category=UserWarning)
+                options = {} if max_tokens is None else {'max_tokens': max_tokens}
                 structured = self.model.with_structured_output(RAGDecision, method=self.settings.structured_output_method,
-                                                               include_raw=True, max_tokens=max_tokens)
+                                                               include_raw=True, **options)
             messages = [(SystemMessage if role == 'system' else HumanMessage)(content=content)
                         for role, content in bundle.messages]
             async with asyncio.timeout(self.settings.model_timeout_seconds):
-                output = await structured.ainvoke(messages)
+                config = callbacks_for_background()
+                output = await structured.ainvoke(messages, config=config) if config else await structured.ainvoke(messages)
             raw = output['raw']
             if (output.get('parsing_error') or output.get('parsed') is None or raw.tool_calls or
                     raw.additional_kwargs.get('tool_calls') or raw.response_metadata.get('finish_reason') != 'stop'):

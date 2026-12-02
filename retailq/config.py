@@ -68,6 +68,13 @@ class Settings(BaseSettings):
     rag_confidence_path: str = 'artifacts/knowledge/rag-confidence.json'
     flywheel_enabled: bool = False
     flywheel_confidence_path: str = 'artifacts/knowledge/ch09-evidence-confidence.json'
+    flywheel_eval_interval_seconds: int = Field(default=86400, ge=1)
+    flywheel_eval_enabled: bool = True
+    flywheel_eval_output: str = 'artifacts/evals/ch09/scheduled'
+    langfuse_base_url: str = ''
+    langfuse_public_key: SecretStr = Field(default=SecretStr(''), repr=False)
+    langfuse_secret_key: SecretStr = Field(default=SecretStr(''), repr=False)
+    langfuse_stream_usage: bool = True
     knowledge_schedule_enabled: bool = False
     knowledge_data_dir: str = 'artifacts/knowledge'
     knowledge_top_k: int = Field(default=5,ge=1,le=20, validation_alias=AliasChoices('RERANK_TOP_K', 'KNOWLEDGE_TOP_K'))

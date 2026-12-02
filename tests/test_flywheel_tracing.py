@@ -127,6 +127,8 @@ async def test_redacts_trace_data_and_does_not_interrupt_chat_on_export_failure(
                   '{"address":"青禾市示例路88号3栋501室"}'):
         assert '青禾市示例路88号' not in mask_trace(data=value)
     assert mask_trace(data='怎样修改收件地址？') == '怎样修改收件地址？'
+    turn_id = 'eaf93c30b2b13800138000d059a69ebb'
+    assert mask_trace(data={'turnId': turn_id})['turnId'] == turn_id
 
     class FailingExporter(SpanExporter):
         def export(self, spans):

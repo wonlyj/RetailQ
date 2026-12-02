@@ -24,7 +24,11 @@ def test_database_empty_config_and_invalid_bounds():
 
 def test_mysql_mapping_names():
     from retailq.models import Base
-    assert set(Base.metadata.tables) == {'faq', 'conversations', 'messages', 'tickets', 'knowledge_chunks', 'qa_extraction_staging', 'low_confidence_questions', 'faith_cases', 'workflow_turns', 'workflow_actions', 'conversation_summaries', 'tool_audit_logs'}
+    assert set(Base.metadata.tables) == {
+        'faq', 'conversations', 'messages', 'tickets', 'knowledge_chunks', 'qa_extraction_staging',
+        'low_confidence_questions', 'faith_cases', 'workflow_turns', 'workflow_actions',
+        'conversation_summaries', 'tool_audit_logs', 'review_queue', 'eval_runs',
+    }
 
 
 @pytest.mark.mysql

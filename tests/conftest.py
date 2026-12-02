@@ -72,6 +72,9 @@ def clean_environment(monkeypatch,business_mcp_config):
         "RERANK_BASE_URL", "RERANK_API_KEY", "RERANK_PROXY", "RERANK_MODEL",
         "RERANK_TIMEOUT_SECONDS", "RAG_CONFIDENCE_PATH",
         "RERANK_REUSE_EMBEDDING_KEY",
+        "FLYWHEEL_ENABLED", "FLYWHEEL_CONFIDENCE_PATH", "FLYWHEEL_EVAL_ENABLED",
+        "FLYWHEEL_EVAL_INTERVAL_SECONDS", "FLYWHEEL_EVAL_OUTPUT",
+        "LANGFUSE_BASE_URL", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY", "LANGFUSE_STREAM_USAGE",
     ):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv('MCP_CONFIG_PATH',business_mcp_config)

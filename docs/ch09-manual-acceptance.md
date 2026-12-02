@@ -130,3 +130,5 @@ $Scheduled = (Get-ChildItem 'artifacts/evals/ch09/demo-scheduled' -Recurse -Filt
 | 定时 2 | 80 | 89.06% | 100% | 97.66% | 99.42% |
 
 每轮检索分母为 64，Faithfulness 分母为 43。相同冻结语料上 Recall@3 和 Recall@5 两轮均为 100%。浏览器趋势显示 Faithfulness 下降 0.58 个百分点。已完成的回执目录为 `artifacts/verification/ch09/T11/live-01`，可用 `python -m scripts.ch09_proof artifacts/verification/ch09/T11/live-01` 复核。独立 80 题置信度对照报告在 `artifacts/evals/ch09/evidence-frozen-ch04-03/test-comparison.json`，新闸的误拒和漏放分别为 22、3，原闸为 16、1。
+
+全量回归使用 `CH04_FAULT_DB=1`，1043 项通过，1 项因当前 Windows 环境无法创建符号链接而跳过。最后的脱敏和回执对账补丁另跑 8 项通过。日志在 `artifacts/verification/ch09/T11/full-c.log` 和 `artifacts/verification/ch09/T11/recheck-final.xml`。Langfuse 登录入口可达，本次追踪树通过已认证公共 API 复核，登录后的界面点击可按上文演示。

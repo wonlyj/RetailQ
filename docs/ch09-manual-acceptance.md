@@ -4,15 +4,38 @@
 
 ## 自部署 Langfuse
 
-保留现有实例的密钥和登录密码。首次创建实例时，可用下列命令将独立配置留在本机忽略目录。此 Compose 启动 Langfuse 4.90.0，界面绑定到 `127.0.0.1:3009`。
+### 复用本机验收实例
+
+第 9 章验收实例使用 `artifacts/verification/ch09/T7/langfuse-local.env`。在原 PowerShell 窗口执行下面的命令。健康检查若返回 `OK`，直接继续“迁移、校准与启动”一节。
 
 ```powershell
-$LfEnv = 'artifacts/verification/ch09/langfuse.env'
+Set-Location -LiteralPath 'D:\AI-Agent\RetailQ' -ErrorAction Stop
+$LfEnv = (Resolve-Path -LiteralPath 'artifacts/verification/ch09/T7/langfuse-local.env' -ErrorAction Stop).Path
+Invoke-RestMethod -Uri 'http://127.0.0.1:3009/api/public/health' -TimeoutSec 5 -ErrorAction Stop
+```
+
+### 首次部署或启动已停止的实例
+
+从仓库根目录运行。已有实例继续使用部署时的配置文件和密钥。如配置在其他位置，请把下列 `$LfEnv` 的路径替换为原文件。只有首次部署才生成密钥。下面的命令兼容 Windows PowerShell 5.1 和 PowerShell 7。
+
+```powershell
+Set-Location -LiteralPath 'D:\AI-Agent\RetailQ' -ErrorAction Stop
+$LfEnv = Join-Path (Get-Location).Path 'artifacts/verification/ch09/T7/langfuse-local.env'
+if (!(Test-Path -LiteralPath $LfEnv -PathType Leaf)) {
+  $LfEnv = Join-Path (Get-Location).Path 'artifacts/verification/ch09/langfuse.env'
+}
 if (!(Test-Path -LiteralPath $LfEnv)) {
   function New-LfSecret {
-    [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).ToLowerInvariant()
+    $bytes = New-Object byte[] 32
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try {
+      $rng.GetBytes($bytes)
+      return [BitConverter]::ToString($bytes).Replace('-', '').ToLowerInvariant()
+    } finally {
+      $rng.Dispose()
+    }
   }
-  New-Item -ItemType Directory -Path (Split-Path $LfEnv) -Force | Out-Null
+  New-Item -ItemType Directory -Path (Split-Path $LfEnv) -Force -ErrorAction Stop | Out-Null
   @(
     'LANGFUSE_BASE_URL=http://127.0.0.1:3009'
     ('LANGFUSE_PUBLIC_KEY=pk-lf-' + (New-LfSecret))
@@ -26,20 +49,24 @@ if (!(Test-Path -LiteralPath $LfEnv)) {
     ('LF_ENCRYPTION_KEY=' + (New-LfSecret))
     'LF_ADMIN_EMAIL=admin@retailq.local'
     ('LF_ADMIN_PASSWORD=' + (New-LfSecret))
-  ) | Set-Content -LiteralPath $LfEnv -Encoding utf8NoBOM
+  ) | Set-Content -LiteralPath $LfEnv -Encoding Ascii -ErrorAction Stop
 }
 $Docker = (Get-Command docker -ErrorAction SilentlyContinue).Source
 if (!$Docker) { $Docker = "$env:LOCALAPPDATA\Programs\DockerDesktop\resources\bin\docker.exe" }
 & $Docker compose --env-file $LfEnv -f compose.langfuse.yaml config --quiet
+if ($LASTEXITCODE -ne 0) { throw 'Langfuse Compose config failed.' }
 & $Docker compose --env-file $LfEnv -f compose.langfuse.yaml up -d --wait
-Invoke-RestMethod http://127.0.0.1:3009/api/public/health
+if ($LASTEXITCODE -ne 0) { throw 'Langfuse Compose startup failed.' }
+Invoke-RestMethod -Uri 'http://127.0.0.1:3009/api/public/health' -TimeoutSec 5 -ErrorAction Stop
 ```
 
-打开 [Langfuse](http://127.0.0.1:3009)，用本机配置中的 `LF_ADMIN_EMAIL` 和 `LF_ADMIN_PASSWORD` 登录，进入 `RetailQ ch09`。已经启动本次验收实例时使用实际启动文件 `artifacts/verification/ch09/T7/langfuse-local.env`，避免给已初始化的持久卷换密钥。
+Langfuse 4.90.0 的界面绑定到 `127.0.0.1:3009`。用 `$LfEnv` 对应文件中的 `LF_ADMIN_EMAIL` 和 `LF_ADMIN_PASSWORD` 登录，进入 `RetailQ ch09`。[Langfuse 登录页](http://127.0.0.1:3009)
 
 ## 迁移、校准与启动
 
 已有第 8 章隔离环境时复用原容器，启动 MySQL、Milvus 和两个 MCP Server。全新环境按第 8 章指南准备隔离数据库、演示语料、已有政策策略和原项目模型配置。两个 MCP Server 分别运行 `python -m retailq.mcp_servers.logistics` 和 `python -m retailq.mcp_servers.after_sales`。 [第 8 章人工验收](ch08-manual-acceptance.md)
+
+若 [RetailQ 健康检查](http://127.0.0.1:18809/health) 已返回 `ok`，可直接打开 [飞轮后台](http://127.0.0.1:18809/flywheel)。需要在当前窗口执行评估或用量命令时，运行下面的配置命令即可，保留已运行的 `uvicorn` 进程。
 
 ```powershell
 $Py = '.\.venv\Scripts\python.exe'

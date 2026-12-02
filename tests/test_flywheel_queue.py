@@ -61,6 +61,17 @@ async def test_two_workers_apply_one_pool_row_once(test_database):
     assert ids == [ids[0], ids[0]]
 
 
+async def test_one_off_processing_after_id_leaves_older_pool_rows_untouched(test_database):
+    from retailq.flywheel.queue import FlywheelQueue
+
+    old = pool_entry(test_database, '旧问题')
+    pool_entry(test_database, '验收问题')
+    worker = FlywheelQueue(test_database, SameGap())
+    assert (await worker.process_batch(limit=1, after_id=old)).created == 1
+    assert rows(test_database)[1][0] is None
+    assert (await worker.process_batch(limit=1)).merged == 1
+
+
 async def test_rechecks_matched_row_after_review_change(test_database):
     from retailq.flywheel.queue import FlywheelQueue
 

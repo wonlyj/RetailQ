@@ -6,7 +6,7 @@ import time
 from retailq.knowledge.evaluation.metrics import retrieval_metrics
 from retailq.knowledge.retrieval_contracts import QueryUnderstanding, RetrievalFilters, RetrievalResult, EvidenceChunk, RawHit
 from retailq.knowledge.contracts import ChunkDraft
-from retailq.knowledge.answer import CitationSnapshot, EvidenceBundle, RAGDecision
+from retailq.knowledge.answer import EvidenceBundle, RAGDecision
 
 STRATEGIES=('dense','bm25','hybrid','hybrid_rerank')
 
@@ -33,10 +33,13 @@ def _plain(value):
 
 class EvaluationRunner:
     def __init__(self, *, snapshot, normalize, retrieve, gateway, judge, bundle_factory, store,
-                 timeout_seconds=30, policy=None, ledger=None):
+                 timeout_seconds=30, policy=None, ledger=None, strategies=STRATEGIES):
         self.snapshot,self.normalize,self.retrieve=snapshot,normalize,retrieve
         self.gateway,self.judge,self.bundle_factory,self.store=gateway,judge,bundle_factory,store
         self.timeout_seconds,self.policy,self.ledger=timeout_seconds,policy,ledger
+        self.strategies = tuple(strategies)
+        if not self.strategies or len(set(self.strategies)) != len(self.strategies) or not set(self.strategies) <= set(STRATEGIES):
+            raise ValueError('invalid evaluation strategies')
 
     async def _guarded(self, eval_id, strategy, phase, operation):
         try:
@@ -60,7 +63,7 @@ class EvaluationRunner:
                 self.store.save_understanding(case.eval_id,saved)
             else:
                 understood=QueryUnderstanding(**saved)
-            for strategy in STRATEGIES:
+            for strategy in self.strategies:
                 current=next((r for r in self.store.rows() if (r['eval_id'],r['strategy'])==(case.eval_id,strategy)),None)
                 if current and current['phase']=='complete': continue
                 filters=RetrievalFilters(**case.filters)
@@ -101,8 +104,7 @@ class EvaluationRunner:
                     current=next(r for r in self.store.rows() if (r['eval_id'],r['strategy'])==(case.eval_id,strategy))
                 else:
                     data=current['bundle']
-                    bundle=EvidenceBundle(data['question'],data['strategy'],data['corpus_hash'],
-                        tuple(CitationSnapshot(**c) for c in data['citations']),tuple(tuple(m) for m in data['messages']),data['bundle_hash'])
+                    bundle=EvidenceBundle.from_record(data)
                     decision=RAGDecision.model_validate(current['decision'])
                 if not decision.useful:
                     self.store.checkpoint({'eval_id':case.eval_id,'strategy':strategy,'phase':'complete',

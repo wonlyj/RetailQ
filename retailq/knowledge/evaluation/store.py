@@ -99,10 +99,12 @@ class EvaluationStore:
     def begin_finalization(self):
         manifest=self.manifest()
         rows=self.rows()
-        strategies={'dense','bm25','hybrid','hybrid_rerank'}
+        available={'dense','bm25','hybrid','hybrid_rerank'}
+        strategies=set(manifest['identity'].get('strategies', available))
         ids={row['eval_id'] for row in rows}
         expected_ids=manifest['identity'].get('case_ids')
         if (manifest['status']!='running' or len(rows)!=manifest['identity']['expected']
+                or not strategies or not strategies <= available
                 or any(row['phase']!='complete' for row in rows)
                 or {(r['eval_id'],r['strategy']) for r in rows}!={(i,s) for i in ids for s in strategies}
                 or (expected_ids is not None and ids!=set(expected_ids))):

@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from retailq.api.knowledge_access import ConsoleRoute
 from retailq.errors import ServiceError
+from retailq.flywheel.evaluation import evaluation_timeline
 
 
 router = APIRouter(prefix='/api/flywheel', route_class=ConsoleRoute)
@@ -57,3 +58,8 @@ def review_decision(request: Request, review_id: ReviewId, body: GapDecision):
     else:
         repository.publish(review_id, body.approved_answer, body.category)
     return _view(repository.detail(review_id))
+
+
+@router.get('/evaluations')
+def evaluations(request: Request, limit: Annotated[int, Query(ge=1, le=100)] = 30):
+    return _view({'runs': evaluation_timeline(_repository(request).database, limit=limit)})

@@ -6,7 +6,6 @@ import threading
 import uuid
 
 from retailq.errors import ServiceError
-from retailq.knowledge.embedding import SiliconFlowEmbedding
 from retailq.knowledge.markdown import load_manifest
 from retailq.knowledge.qa_gateway import OpenAIQAGateway
 from retailq.knowledge.repository import KnowledgeRepository
@@ -21,7 +20,7 @@ from retailq.knowledge.review_preparation import ReviewPreparation, processed_so
 from retailq.knowledge.review_queries import ReviewQueries
 from retailq.knowledge.review_repository import ReviewRepository
 from retailq.knowledge.review_store import AuditLock, ReviewStore, review_error
-from retailq.observability.provider_http import ObservedProviderHTTP
+from retailq.observability.provider_http import ObservedReranker, ObservedSiliconFlowEmbedding as SiliconFlowEmbedding
 
 
 class MaintenanceLease:
@@ -123,7 +122,6 @@ class KnowledgeRuntime:
                     def __exit__(self,*args): pass
                 owner=Owner(root)
                 embedding=stack.enter_context(SiliconFlowEmbedding(settings,budget))
-                embedding.http = ObservedProviderHTTP(embedding.http, 'embedding')
                 identity={'provider':'siliconflow','model':settings.embedding_model,'endpoint':settings.embedding_base_url.rstrip('/'),
                     'dimension':'1024','metric':'COSINE','text_template_version':'1','normalization_version':'l2-v1',
                     'tokenizer_revision':TOKENIZER_REVISION,'tokenizer_sha256':TOKENIZER_SHA256,'schema_version':'2-bm25-chinese'}
@@ -178,13 +176,9 @@ class KnowledgeRuntime:
         finally:self._read_slots.release()
 
     def new_reranker(self):
-        from retailq.knowledge.rerank import Reranker
-
         settings = self.settings
-        reranker = Reranker(settings.rerank_base_url, settings.effective_rerank_key,
-                            proxy=settings.rerank_proxy.get_secret_value(), timeout_seconds=settings.rerank_timeout_seconds)
-        reranker.client = ObservedProviderHTTP(reranker.client, 'rerank')
-        return reranker
+        return ObservedReranker(settings.rerank_base_url, settings.effective_rerank_key,
+                                proxy=settings.rerank_proxy.get_secret_value(), timeout_seconds=settings.rerank_timeout_seconds)
 
     def retrieve(self, question, *, strategy='hybrid_rerank', category=None, category_prefix=None, content_type=None, deadline=None):
         import json, time

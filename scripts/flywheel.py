@@ -10,11 +10,13 @@ from pathlib import Path
 from retailq.config import Settings
 from retailq.db import Database
 from retailq.errors import ServiceError
+from retailq.flywheel.evaluation import FlywheelEvaluator
 from retailq.flywheel.model import FlywheelModel, PendingGap
 from retailq.flywheel.queue import FlywheelQueue
-from retailq.flywheel.worker import run_worker
+from retailq.flywheel.worker import run_evaluation_worker, run_worker
 from retailq.knowledge.corpus import _write
 from retailq.knowledge.qa_gateway import prompt
+from retailq.observability.tracing import TraceRuntime
 
 
 async def validate_prompts(model, cases_path: Path, output: Path):
@@ -56,22 +58,40 @@ async def _run(args):
     settings = Settings()
     if not settings.is_ready:
         raise SystemExit('Configure the model endpoint before running the flywheel.')
-    with FlywheelModel(settings) as model:
-        if args.command == 'validate-prompts':
-            report = await validate_prompts(model, args.cases, args.output)
-            passed = sum(row['passed'] for row in report['rows'])
-            print(f'{passed}/{len(report["rows"])} prompt samples passed.')
-            return int(passed != len(report['rows']))
-        database = Database(settings)
-        try:
-            queue = FlywheelQueue(database, model)
-            if args.command == 'process':
-                result = await queue.process_batch(limit=args.limit)
-                print(json.dumps(asdict(result), ensure_ascii=False))
-                return int(result.failed > 0)
-            await run_worker(queue, poll_seconds=args.poll_seconds, batch_size=args.limit)
-        finally:
-            database.close()
+    tracing = TraceRuntime.from_settings(settings)
+    try:
+        with FlywheelModel(settings, trace_runtime=tracing) as model:
+            if args.command == 'validate-prompts':
+                report = await validate_prompts(model, args.cases, args.output)
+                passed = sum(row['passed'] for row in report['rows'])
+                print(f'{passed}/{len(report["rows"])} prompt samples passed.')
+                return int(passed != len(report['rows']))
+            database = Database(settings)
+            try:
+                evaluation = FlywheelEvaluator(database, settings, tracing=tracing)
+                if args.command == 'evaluate':
+                    key = args.run_key or sha256(str(args.output.resolve()).encode()).hexdigest()
+                    saved = await evaluation.run_evaluation(triggered_by='手动', run_key=key, output=args.output)
+                    print(json.dumps({'run_id': str(saved.id), **saved.metrics}, ensure_ascii=False))
+                    return 0
+                queue = FlywheelQueue(database, model)
+                if args.command == 'process':
+                    result = await queue.process_batch(limit=args.limit, after_id=args.after_id)
+                    print(json.dumps(asdict(result), ensure_ascii=False))
+                    return int(result.failed > 0)
+                if args.once:
+                    await queue.process_batch(limit=args.limit)
+                    if settings.flywheel_eval_enabled:
+                        await evaluation.run_due(Path(settings.flywheel_eval_output))
+                    return 0
+                async with asyncio.TaskGroup() as workers:
+                    workers.create_task(run_worker(queue, poll_seconds=args.poll_seconds, batch_size=args.limit))
+                    if settings.flywheel_eval_enabled:
+                        workers.create_task(run_evaluation_worker(evaluation, Path(settings.flywheel_eval_output)))
+            finally:
+                database.close()
+    finally:
+        await tracing.aclose()
     return 0
 
 
@@ -80,9 +100,14 @@ def main(argv=None):
     sub = parser.add_subparsers(dest='command', required=True)
     process = sub.add_parser('process')
     process.add_argument('--limit', type=int, choices=range(1, 101), default=20, metavar='1..100')
+    process.add_argument('--after-id', type=int, help='start a one-off batch after this problem-pool ID')
     worker = sub.add_parser('worker')
     worker.add_argument('--limit', type=int, choices=range(1, 101), default=20, metavar='1..100')
     worker.add_argument('--poll-seconds', type=float, default=2.0)
+    worker.add_argument('--once', action='store_true', help='run one due cycle and exit')
+    evaluate = sub.add_parser('evaluate')
+    evaluate.add_argument('--output', type=Path, required=True)
+    evaluate.add_argument('--run-key')
     validate = sub.add_parser('validate-prompts')
     validate.add_argument('--cases', type=Path, required=True)
     validate.add_argument('--output', type=Path, required=True)

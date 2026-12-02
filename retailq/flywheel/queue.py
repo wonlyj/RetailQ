@@ -31,24 +31,25 @@ class FlywheelQueue:
         self.database, self.model = database, model
         self._cursor = 0
 
-    async def process_batch(self, *, limit: int) -> BatchResult:
-        if not 1 <= limit <= 100:
-            raise ValueError('limit must be in 1..100')
-        return await to_thread.run_sync(partial(self._process_batch, limit))
+    async def process_batch(self, *, limit: int, after_id: int | None = None) -> BatchResult:
+        if not 1 <= limit <= 100 or after_id is not None and not 0 <= after_id < 2**64:
+            raise ValueError('require a batch limit in 1..100 and a valid pool ID')
+        return await to_thread.run_sync(partial(self._process_batch, limit, after_id))
 
     @database_errors
-    def _process_batch(self, limit: int) -> BatchResult:
+    def _process_batch(self, limit: int, after_id: int | None) -> BatchResult:
         with try_mysql_lock(self.database, 'queue') as acquired:
             if not acquired:
                 return BatchResult()
             with self.database.sessions() as session:
                 source = LowConfidenceQuestion
                 ids = list(session.scalars(select(source.id).where(
-                    source.matched_review_id.is_(None), source.id > self._cursor,
+                    source.matched_review_id.is_(None), source.id > (self._cursor if after_id is None else after_id),
                 ).order_by(source.id).limit(limit)))
             created = merged = failed = 0
             for pool_id in ids:
-                self._cursor = pool_id
+                if after_id is None:
+                    self._cursor = pool_id
                 try:
                     outcome = self._process_row(pool_id)
                 except ServiceError as exc:
@@ -59,7 +60,7 @@ class FlywheelQueue:
                     created += 1
                 elif outcome == 'merged':
                     merged += 1
-            if len(ids) < limit:
+            if after_id is None and len(ids) < limit:
                 self._cursor = 0
             return BatchResult(created + merged, merged, created, failed)
 

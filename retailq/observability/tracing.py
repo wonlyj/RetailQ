@@ -3,7 +3,7 @@ import asyncio
 from base64 import b64encode
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from hashlib import sha256
 import logging
 from urllib.parse import urlsplit
@@ -27,7 +27,7 @@ def _update(span, **fields):
 class TraceDestination:
     base_url: str
     public_key: str
-    secret_key: str
+    secret_key: str = field(repr=False)
 
     @classmethod
     def from_settings(cls, settings):

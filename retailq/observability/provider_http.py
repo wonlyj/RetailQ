@@ -1,4 +1,6 @@
 """Observe retrieval model HTTP calls without changing versioned scoring adapters."""
+from retailq.knowledge.embedding import SiliconFlowEmbedding
+from retailq.knowledge.rerank import Reranker
 from retailq.observability.tracing import observe_step, provider_usage, tracing_enabled_for_turn
 
 
@@ -40,3 +42,15 @@ class ObservedProviderHTTP:
             usage = provider_usage({'prompt_tokens': tokens.get('input_tokens'),
                                     'completion_tokens': tokens.get('output_tokens')})
         record(output=data.get('results'), usage_details=usage)
+
+
+class ObservedSiliconFlowEmbedding(SiliconFlowEmbedding):
+    def __init__(self, settings, budget, *, transport=None):
+        super().__init__(settings, budget, transport=transport)
+        self.http = ObservedProviderHTTP(self.http, 'embedding')
+
+
+class ObservedReranker(Reranker):
+    def __init__(self, base_url, api_key, *, proxy=None, timeout_seconds=20, transport=None):
+        super().__init__(base_url, api_key, proxy=proxy, timeout_seconds=timeout_seconds, transport=transport)
+        self.client = ObservedProviderHTTP(self.client, 'rerank')

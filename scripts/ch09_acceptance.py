@@ -21,10 +21,10 @@ from retailq.knowledge.rag_models import LowConfidenceQuestion
 from retailq.knowledge.repository import record
 from retailq.knowledge.text import content_fingerprint
 from retailq.observability.tracing import TraceDestination, TraceRuntime
-from retailq.observability.usage import LangfuseUsageReader
+from retailq.observability.usage import LangfuseUsageReader, summarize_intent_usage
 from retailq.workflow.models import WorkflowTurn
 from scripts.ch08_proof import read_events
-from scripts.ch09_proof import require, verify, verify_chat
+from scripts.ch09_proof import require, verify, verify_chat, verify_reports
 from scripts.migrate_workflow import validate_scope
 
 
@@ -175,9 +175,12 @@ def capture(args, client):
             }
             for attempt in range(20):
                 receipt['traces'] = {name: trace_rows(reader, key) for name, key in trace_turn_ids.items()}
-                receipt['usage'] = [asdict(row) for row in reader.summarize(
+                observed_traces, observed_generations = reader.read_usage(
                     since=datetime.fromisoformat(seed['since']), until=datetime.now(timezone.utc),
-                )]
+                )
+                receipt['usage'] = [asdict(row) for row in summarize_intent_usage(observed_traces, observed_generations)]
+                receipt['usage_evidence'] = {'traces': [asdict(row) for row in observed_traces],
+                                             'generations': [asdict(row) for row in observed_generations]}
                 try:
                     verify_chat(receipt)
                     break
@@ -203,6 +206,7 @@ def attach(args, client):
     selected = {sha256(path.read_bytes()).hexdigest() for path in (args.manual, args.scheduled)}
     receipt['eval_runs'] = [row for row in runs if row['metrics']['report_sha256'] in selected]
     verify(receipt)
+    verify_reports(receipt['eval_runs'], args.output)
     write(receipt_path, receipt)
     print('Chapter-nine acceptance receipt verified.')
 

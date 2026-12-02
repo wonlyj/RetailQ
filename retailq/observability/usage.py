@@ -100,6 +100,9 @@ class LangfuseUsageReader:
             seen.add(cursor)
 
     def summarize(self, *, since: datetime, until: datetime) -> list[IntentUsage]:
+        return summarize_intent_usage(*self.read_usage(since=since, until=until))
+
+    def read_usage(self, *, since: datetime, until: datetime) -> tuple[list[TraceIntent], list[GenerationUsage]]:
         if since.utcoffset() is None or until.utcoffset() is None or since >= until:
             raise ValueError('expected an increasing timezone-aware interval')
         roots = list(self.observations(
@@ -124,4 +127,4 @@ class LangfuseUsageReader:
                     yield GenerationUsage(trace_id, item['id'], _direction_tokens(usage, 'input'),
                                           _direction_tokens(usage, 'output'), _token(usage.get('total')))
 
-        return summarize_intent_usage((TraceIntent(key, intent) for key, intent in traces.items()), generations())
+        return [TraceIntent(key, intent) for key, intent in traces.items()], list(generations())

@@ -129,6 +129,11 @@ async def test_redacts_trace_data_and_does_not_interrupt_chat_on_export_failure(
     assert mask_trace(data='怎样修改收件地址？') == '怎样修改收件地址？'
     turn_id = 'eaf93c30b2b13800138000d059a69ebb'
     assert mask_trace(data={'turnId': turn_id})['turnId'] == turn_id
+    assert '示例路88号' not in mask_trace(data='收件地址是青禾市，示例路88号3栋501室。怎么更改？')
+    assert '示例路88号' not in mask_trace(data='请寄到青禾市示例路88号。')
+    assert 'customer@example.com' not in mask_trace(data='我的邮箱是 customer@example.com')
+    nested = '{"address":{"city":"Demo Town","street":"Example Road 88","unit":"501"},"status":"ok"}'
+    assert json.loads(mask_trace(data=nested)) == {'address': '[已遮盖]', 'status': 'ok'}
 
     class FailingExporter(SpanExporter):
         def export(self, spans):

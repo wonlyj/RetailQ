@@ -1,16 +1,22 @@
 from copy import deepcopy
+from dataclasses import asdict
 
 import pytest
 
 
 def example():
     from retailq.observability.tracing import TraceRuntime
+    from retailq.observability.usage import GenerationUsage, TraceIntent, summarize_intent_usage
 
     turn_ids = {name: f'{i:032x}' for i, name in enumerate(('query', 'tool', 'resume', 'smalltalk', 'repeat'), 1)}
     question = '演示耗材多久更换？'
     pool = {'source': 'retrieval_low_conf', 'raw_question': question,
             'retrieved_chunks': [{'text': '实际召回', 'score': 0.18}], 'matched_review_id': 2, 'id': '20'}
     feedback = {**deepcopy(pool), 'source': 'user_feedback', 'id': '21'}
+    intents = [TraceIntent(TraceRuntime.trace_id(turn_ids['query']), '商品咨询'),
+               TraceIntent(TraceRuntime.trace_id(turn_ids['tool']), '物流')]
+    generations = [GenerationUsage(intents[0].trace_id, 'model', 60, 17, 77),
+                   GenerationUsage(intents[1].trace_id, 'model', 8, 2, 10)]
 
     def observations(name):
         turn_id = turn_ids[name]
@@ -47,7 +53,8 @@ def example():
         'active_index': {'chunk_id': '17', 'collection': 'test_corpus', 'sql_fingerprint': 'a' * 64,
                          'corpus_fingerprint': 'a' * 64, 'vector_fingerprint': 'a' * 64}, 'expected_fact': '37',
         'traces': {name: observations(name) for name in turn_ids}, 'trace_turn_ids': turn_ids,
-        'usage': [{'intent': '商品咨询', 'total_tokens': 77}, {'intent': '物流', 'total_tokens': 10}],
+        'usage': [asdict(row) for row in summarize_intent_usage(intents, generations)],
+        'usage_evidence': {'traces': [asdict(row) for row in intents], 'generations': [asdict(row) for row in generations]},
         'eval_runs': [{'id': '1', 'dataset_size': 80, 'triggered_by': '手动', 'metrics': {
             'mrr': 0.7, 'recall': {'10': 0.9}, 'faithfulness': 0.9, 'report_sha256': 'a' * 64,
         }}, {'id': '2', 'dataset_size': 80, 'triggered_by': '定时', 'metrics': {
@@ -71,6 +78,7 @@ def test_ch09_proof_rejects_mismatched_turn_and_eval_receipts():
         ('traces', 'query', 3, 'parentObservationId', 'orphan'),
         ('traces', 'resume', 2, 'isRootObservation', False),
         ('review', 'chunk_id', '99'),
+        ('usage', 0, 'output_tokens', 500),
     ]
     for *path, wrong in cases:
         changed = deepcopy(payload)
@@ -80,3 +88,29 @@ def test_ch09_proof_rejects_mismatched_turn_and_eval_receipts():
         target[path[-1]] = wrong
         with pytest.raises(ValueError):
             verify(changed)
+
+
+def test_metrics_must_match_the_original_report(tmp_path):
+    from hashlib import sha256
+    import json
+    import math
+
+    from scripts.ch09_proof import verify_reports
+
+    strategy = 'hybrid_rerank'
+    identity = {'comparability': {'strategy': strategy}}
+    metrics = {'mrr': .9, 'recall': {'10': .98}, 'faithfulness': .8, 'identity': identity,
+               'answered': 40, 'refused': 40, 'denominators': {'retrieval': 64, 'faithfulness': 40}}
+    report = {'complete': True, 'identity': identity, 'expected': 80, 'overall': {strategy: {
+        'completed': 80, 'mrr': .9, 'recall': {'10': .98}, 'faithfulness_macro': .8,
+        'answered': 40, 'refused': 40, 'answerable_completed': 64, 'judge_answered': 40,
+    }}}
+    path = tmp_path / 'eval-manual-report.json'
+    path.write_text(json.dumps(report), encoding='utf-8')
+    row = {'dataset_size': 80, 'metrics': {**metrics, 'report_sha256': sha256(path.read_bytes()).hexdigest()}}
+    verify_reports([row], tmp_path)
+    row['metrics']['faithfulness'] = math.nextafter(.8, 1.0)
+    verify_reports([row], tmp_path)
+    row['metrics']['faithfulness'] = .95
+    with pytest.raises(ValueError):
+        verify_reports([row], tmp_path)

@@ -1,13 +1,15 @@
 """Independently verify a captured chapter-nine demonstration."""
 import argparse
+from dataclasses import asdict
 from datetime import datetime
 from hashlib import sha256
 import json
-from math import isfinite
+from math import isfinite, ulp
 from pathlib import Path
 import re
 
 from retailq.observability.tracing import TraceRuntime
+from retailq.observability.usage import GenerationUsage, TraceIntent, summarize_intent_usage
 
 
 def require(condition, message):
@@ -80,6 +82,10 @@ def verify_chat(receipt):
     ), 'Langfuse query trace or real usage is missing')
     require(any(row['type'] == 'TOOL' and row['input'] and row['output'] for row in traces['tool']),
             'Langfuse tool evidence missing')
+    usage = receipt['usage_evidence']
+    calculated = summarize_intent_usage((TraceIntent(**trace) for trace in usage['traces']),
+                                        (GenerationUsage(**item) for item in usage['generations']))
+    require([asdict(row) for row in calculated] == receipt['usage'], 'intent totals differ from the Langfuse observations')
     require(len({row['intent'] for row in receipt['usage'] if row['total_tokens'] > 0}) >= 2,
             'at least two measured intents are required')
 
@@ -98,15 +104,42 @@ def verify(receipt):
     return True
 
 
+def verify_reports(runs, directory: Path):
+    reports = {}
+    for path in directory.glob('eval-*-report.json'):
+        raw = path.read_bytes()
+        reports[sha256(raw).hexdigest()] = json.loads(raw)
+    for row in runs:
+        metrics = row['metrics']
+        report = reports.get(metrics['report_sha256'])
+        require(report is not None and report['complete'] and report['identity'] == metrics['identity'],
+                'archived evaluation report identity or digest mismatch')
+        summary = report['overall'][report['identity']['comparability']['strategy']]
+        actual, archived = metrics['recall'], summary['recall']
+        require(report['expected'] == row['dataset_size'] == summary['completed']
+                and actual.keys() == archived.keys() and all(_same_score(actual[k], archived[k]) for k in actual)
+                and _same_score(summary['mrr'], metrics['mrr'])
+                and _same_score(summary['faithfulness_macro'], metrics['faithfulness'])
+                and summary['answered'] == metrics['answered'] and summary['refused'] == metrics['refused']
+                and metrics['denominators'] == {'retrieval': summary['answerable_completed'],
+                                                 'faithfulness': summary['judge_answered']},
+                'persisted evaluation metrics differ from the archived report')
+
+
+def _same_score(first, second):
+    # MySQL binary JSON can round a double by one representable value.
+    return first == second or (type(first) in (int, float) and type(second) in (int, float)
+                               and isfinite(first) and isfinite(second)
+                               and abs(first - second) <= max(ulp(first), ulp(second)))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', type=Path)
     args = parser.parse_args(argv)
     receipt = json.loads((args.directory / 'receipt.json').read_bytes())
     verify(receipt)
-    reports = {sha256(path.read_bytes()).hexdigest() for path in args.directory.glob('eval-*-report.json')}
-    require(all(row['metrics']['report_sha256'] in reports for row in receipt['eval_runs']),
-            'archived evaluation report digest mismatch')
+    verify_reports(receipt['eval_runs'], args.directory)
     print('All six chapter-nine acceptance conditions verified.')
 
 

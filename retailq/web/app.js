@@ -43,6 +43,46 @@ import { fetchConversations, fetchConversationMessages, mergeConversationList, r
       !Number.isNaN(Date.parse(feedback.createdAt)) &&
       (feedback.conversationId === null || Number.isSafeInteger(feedback.conversationId));
   }
+  async function submitFeedback(message, value, elements) {
+    if (message.feedback || message.feedbackPending || message.status !== 'complete') return;
+    const conversationId = message.conversationId ?? current()?.conversationId ?? null;
+    let poolId = null;
+    if (value === 'down' && !message.simulated) {
+      const serverMessageId = message.serverMessageId;
+      if (!conversationId || !/^[1-9]\d*$/.test(serverMessageId || '')) {
+        message.feedbackError = '答复尚未同步，可重新加载会话后再反馈。';
+        updateMessage(message, elements);
+        return;
+      }
+      message.feedbackPending = true;
+      message.feedbackError = '';
+      updateMessage(message, elements);
+      try {
+        const response = await fetch(`/api/conversations/${conversationId}/messages/${serverMessageId}/feedback`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ user_id: userId, value: 'down' }),
+          signal: AbortSignal.timeout(10000),
+        });
+        const result = await response.json();
+        if (response.ok && /^[1-9]\d*$/.test(result.pool_id)) {
+          poolId = result.pool_id;
+        } else {
+          throw new Error(result.error?.message || '反馈保存失败，请重试。');
+        }
+      } catch (error) {
+        message.feedbackError = error.name === 'TimeoutError' ? '保存超时，请重试。' : '反馈保存失败，请重试。';
+        return;
+      } finally {
+        message.feedbackPending = false;
+        updateMessage(message, elements);
+      }
+    }
+    message.feedback = { value, poolId, createdAt: new Date().toISOString(), messageId: message.id,
+      turnId: message.turnId, conversationId };
+    persist();
+    updateMessage(message, elements);
+    $('announcer').textContent = poolId ? '反馈已保存' : '已反馈';
+  }
   function executionNote(message) {
     return (message.toolTrace || []).some((t) => t.name === 'create_ticket')
       ? '工单操作可能已经提交，请核查后再操作。'
@@ -90,6 +130,7 @@ import { fetchConversations, fetchConversationMessages, mergeConversationList, r
           typeof message.text === "string" && ["user", "assistant"].includes(message.role)
         ).map((message) => {
           const restored = { ...message, citations: validCitations(message.citations),
+            feedbackPending: false, feedbackError: '',
             feedback: validFeedback(message, message.feedback) ? message.feedback : null };
           try {
             restored.actions = restoredActions(message, session.conversationId).map(action =>
@@ -395,18 +436,14 @@ import { fetchConversations, fetchConversationMessages, mergeConversationList, r
         button.type = 'button'; button.className = 'feedback-button';
         button.textContent = symbol; button.setAttribute('aria-label', label);
         button.setAttribute('aria-pressed', String(message.feedback?.value === value));
-        button.disabled = Boolean(message.feedback);
-        button.addEventListener('click', () => {
-          if (message.feedback || message.status !== 'complete') return;
-          message.feedback = { value, createdAt: new Date().toISOString(), messageId: message.id,
-            turnId: message.turnId, conversationId: message.conversationId ?? current()?.conversationId ?? null };
-          persist(); updateMessage(message, elements);
-          $('announcer').textContent = '已反馈';
-        });
+        button.disabled = Boolean(message.feedback || message.feedbackPending);
+        button.addEventListener('click', () => void submitFeedback(message, value, elements));
         feedback.append(button);
       }
-      if (message.feedback) {
+      if (message.feedback || message.feedbackPending || message.feedbackError) {
         const status = document.createElement('span'); status.className = 'feedback-status'; status.textContent = '已反馈';
+        status.setAttribute('role', 'status');
+        status.textContent = message.feedbackPending ? '正在保存…' : message.feedbackError || (message.feedback?.poolId ? '反馈已保存' : '已反馈');
         feedback.append(status);
       }
       tools.append(feedback);
@@ -610,7 +647,10 @@ import { fetchConversations, fetchConversationMessages, mergeConversationList, r
             assistant.conversationId = session.conversationId;
             assistant.serverMessageId = payload.message_id;
             persist();
-          } else if (event === "done") { workflowFrames.finish(payload.finish_reason); terminal = payload.finish_reason; }
+          } else if (event === "done") {
+            if (/^[1-9]\d*$/.test(payload.message_id || '')) assistant.serverMessageId = payload.message_id;
+            workflowFrames.finish(payload.finish_reason); terminal = payload.finish_reason;
+          }
           else throw new Error("回复格式异常，请重试。");
         }
         event = "";

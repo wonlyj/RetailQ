@@ -168,6 +168,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         require_console_local(request)
         return FileResponse(web_directory / 'knowledge.html', headers={'Cache-Control':'no-cache'})
 
+    @application.get('/flywheel', response_class=FileResponse, include_in_schema=False)
+    async def flywheel_page(request: Request):
+        require_console_local(request)
+        return FileResponse(web_directory / 'flywheel.html', headers={'Cache-Control': 'no-cache'})
+
     @application.exception_handler(ServiceError)
     async def service_error_handler(request: Request, exc: ServiceError):
         return JSONResponse({"error": {"code": exc.code, "message": exc.public_message}}, status_code=exc.status_code)

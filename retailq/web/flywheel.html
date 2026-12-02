@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f9f8">
+  <title>数据飞轮 · RetailQ</title>
+  <link rel="stylesheet" href="/assets/flywheel.css">
+  <script type="module" src="/assets/flywheel.js?v=ch09-2"></script>
+</head>
+<body>
+  <header class="header">
+    <div class="container bar">
+      <a class="brand" href="/" aria-label="RetailQ 客服">Retail<span>Q</span></a>
+      <a class="quiet" href="/knowledge">知识工作台</a>
+    </div>
+  </header>
+  <main class="container">
+    <div class="title"><h1>数据飞轮</h1><button type="button" id="reload">刷新</button></div>
+    <nav class="tabs" aria-label="数据飞轮功能">
+      <a href="#reviews" id="reviews-tab">待审队列</a>
+      <a href="#evaluations" id="evaluations-tab">评估趋势</a>
+    </nav>
+    <section id="reviews" aria-labelledby="reviews-tab">
+      <div class="filters">
+        <label for="status">审核状态</label>
+        <select id="status">
+          <option value="pending">待审</option><option value="approved">通过</option>
+          <option value="rejected">驳回</option><option value="all">全部</option>
+        </select>
+        <span id="total" class="quiet"></span>
+      </div>
+      <div class="panel scroll">
+        <table class="reviews-table">
+          <thead><tr><th>标准问题</th><th>次数</th><th>示例答案</th><th>状态</th></tr></thead>
+          <tbody id="reviewRows"></tbody>
+        </table>
+        <p id="emptyReviews" class="empty" hidden>暂无符合条件的审核项。</p>
+      </div>
+      <div class="pagination">
+        <button type="button" id="previous">上一页</button><button type="button" id="next">下一页</button>
+      </div>
+    </section>
+    <section id="evaluations" aria-labelledby="evaluations-tab" hidden>
+      <div class="metrics" id="metrics"></div>
+      <div class="panel chart">
+        <p class="chart-heading" id="chartTitle">评估趋势</p>
+        <canvas id="chart" role="img" aria-label="所选评估指标的时间趋势"></canvas>
+      </div>
+      <div class="panel scroll eval-table">
+        <table>
+          <thead><tr><th>完成时间</th><th>触发方式</th><th>题数</th><th>Recall@1</th><th>Recall@3</th><th>Recall@5</th><th>Recall@10</th><th>MRR@10</th><th>Faithfulness</th></tr></thead>
+          <tbody id="evaluationRows"></tbody>
+        </table>
+        <p id="emptyEvaluations" class="empty" hidden>暂无完整评估轮次。</p>
+      </div>
+    </section>
+    <p id="pageStatus" class="page-status" role="status" aria-live="polite"></p>
+  </main>
+  <dialog id="detail" aria-labelledby="detailTitle">
+    <div class="detail-heading">
+      <div><div class="quiet" id="detailStatus"></div><h2 id="detailTitle">审核详情</h2></div>
+      <button id="closeDetail" type="button" aria-label="关闭详情">关闭</button>
+    </div>
+    <div class="detail-body">
+      <section><h3>示例答案</h3><p class="copy" id="draft"></p></section>
+      <section><h3>用户原话与召回片段</h3><div id="sources"></div></section>
+      <form id="decisionForm">
+        <label for="answer">核准答案</label><textarea id="answer" name="answer" rows="4" maxlength="15000" required></textarea>
+        <label for="category">知识分类</label><input id="category" name="category" maxlength="255" required placeholder="例如：会员 / 积分">
+        <div class="decision-actions">
+          <button id="reject" type="button">驳回</button><button id="approve" class="primary" type="submit">通过并发布</button>
+        </div>
+      </form>
+      <p id="decisionStatus" class="page-status" role="status" aria-live="polite"></p>
+    </div>
+  </dialog>
+</body>
+</html>

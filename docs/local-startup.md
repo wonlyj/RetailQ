@@ -1,6 +1,6 @@
 # RetailQ 完整启动指南
 
-适用于这台 Windows 机器上的 `D:\AI-Agent\RetailQ`。命令兼容 Windows PowerShell 5.1 和 PowerShell 7。日常启动按第 1–6 节执行，首次安装或缺少本地索引时按文末的初始化步骤补齐。
+适用于这台 Windows 机器上的 `D:\AI-Agent\RetailQ`。命令兼容 Windows PowerShell 5.1 和 PowerShell 7。日常启动按第 1–6 节执行。第 3 节检查知识索引和两章策略，首次安装或检查失败时先按文末补齐，再启动客服。
 
 ## 启动后访问
 
@@ -94,26 +94,51 @@ foreach ($Module in @('migrate_workflow','migrate_router','migrate_context','mig
 }
 ```
 
-## 3. 核对知识索引和第 9 章策略
+## 3. 核对知识索引和业务策略
+
+退款退货和售后会在查询订单后加载第 6 章政策检索策略。以下命令验证第 6 章单查询、多查询及第 9 章知识检索策略。三项通过后再执行第 4 节。策略路径从当前 PowerShell 环境或仓库根目录的 `.env` 读取。
 
 ```powershell
 @'
 from pathlib import Path
-from retailq.config import Settings
-from retailq.flywheel.confidence import EvidenceConfidencePolicy, confidence_runtime_identity
-from retailq.knowledge.corpus import CorpusStore
 
-s = Settings()
-snapshot = CorpusStore(Path(s.knowledge_data_dir), None).active()
-EvidenceConfidencePolicy.load(Path(s.flywheel_confidence_path), runtime_identity=confidence_runtime_identity(s, snapshot))
-print("Chapter 9 policy OK; active collection:", snapshot.collection)
+from retailq.config import Settings
+from retailq.errors import ServiceError
+from retailq.flywheel.confidence import (
+    EvidenceConfidencePolicy, confidence_runtime_identity, resolve_policy_snapshot,
+)
+from retailq.knowledge.corpus import CorpusStore
+from retailq.knowledge.workflow_policy import MODES
+
+settings = Settings()
+corpus = CorpusStore(Path(settings.knowledge_data_dir), None)
+active = corpus.active()
+checks_failed = False
+try:
+    EvidenceConfidencePolicy.load(
+        Path(settings.flywheel_confidence_path),
+        runtime_identity=confidence_runtime_identity(settings, active),
+    )
+    print("Chapter 9 knowledge policy OK:", active.collection)
+except ServiceError as error:
+    print(f"Chapter 9: {settings.flywheel_confidence_path}: {error.public_message}")
+    checks_failed = True
+for mode in MODES:
+    path = getattr(settings, f"workflow_{mode}_confidence_path")
+    try:
+        snapshot = resolve_policy_snapshot(settings, corpus, active, mode)
+        print(f"Chapter 6 {mode} OK: {snapshot.collection}")
+    except ServiceError as error:
+        print(f"Chapter 6 {mode}: {path}: {error.public_message}")
+        checks_failed = True
+raise SystemExit(1 if checks_failed else 0)
 '@ | & $Py -
-if ($LASTEXITCODE -ne 0) { throw 'Check the active corpus and policy before starting the app.' }
+if ($LASTEXITCODE -ne 0) { throw 'Complete the corpus and policy setup in this guide before starting RetailQ.' }
 ```
 
 若缺少 tokenizer、活动语料或策略，按文末“首次安装和知识库初始化”补齐。上面的预算与已校准的第 9 章策略匹配。更换语料、模型或预算后按新身份重新校准。
 
-涉及退款或售后政策的请求使用第 6 章两份独立策略。本机旧归档和当前演示配置的身份检查存在不匹配，跑这类请求前按文末的第 6 章校准步骤准备匹配文件。订单选择器的暂停和取消可单独体验。
+如果第 6 章检查报错，按文末“补齐第 6 章退款与售后策略”完成校准并保存两个路径，再重跑本节。若客服已启动，在原窗口按 `Ctrl+C`，再用第 4 节重启，使进程加载新路径。
 
 ## 4. 启动两个 MCP 进程和客服 API
 
@@ -175,7 +200,7 @@ worker 会读取问题池，标准化原话，语义去重并写入待审。到�
 
 ## 6. 检查并演示
 
-等客服窗口打印 `Application startup complete`，在主窗口执行。
+等客服窗口打印 `Application startup complete`，在主窗口执行。两个 `/health` 检查服务是否在线，退款和售后的策略由第 3 节检查。
 
 ```powershell
 Invoke-RestMethod -Uri 'http://127.0.0.1:18809/health' -TimeoutSec 5 -ErrorAction Stop
@@ -188,6 +213,7 @@ Start-Process 'http://127.0.0.1:18809/'
 ```
 
 - 在聊天页问“订单 1001 的物流到了哪里”，核对物流工具结果。问“MH-LP50 的猫砂容量是多少”，查看知识引用。
+- 新建对话，输入“我要退货”，选择演示订单 1001。核对订单查询后有完整答复，并查看引用的退货条款。
 - 点踩一条完整答复，在待审页刷新，打开原话与当轮证据。隔离库已有验收 FAQ，演示从缺口到发布时请选择一个新的合成缺口。
 - 在 Langfuse 项目 `RetailQ ch09` 中打开请求链路，再从主窗口查看近一小时的实际 token。评估趋势在飞轮后台查看。
 
@@ -313,9 +339,9 @@ if ($LASTEXITCODE -ne 0) { throw 'Evidence policy fit failed.' }
 $env:FLYWHEEL_CONFIDENCE_PATH = "$CalDir/policy.json"
 ```
 
-### 需要退款和售后政策时校准第 6 章策略
+### 补齐第 6 章退款与售后策略
 
-在已经具备活动索引的 3308/19531 环境中，为同一份语料采集政策校准报告。已有匹配的两份策略时，只需配置 `WORKFLOW_POLICY_SINGLE_CONFIDENCE_PATH` 和 `WORKFLOW_POLICY_MULTI_CONFIDENCE_PATH`。校准过程临时从当前活动语料采集，客服和飞轮的启动环境继续使用 `FLYWHEEL_ENABLED=true`。
+第 3 节通过时跳过本节。若两份策略已在本机其他目录，先将 `WORKFLOW_POLICY_SINGLE_CONFIDENCE_PATH` 和 `WORKFLOW_POLICY_MULTI_CONFIDENCE_PATH` 指向对应文件，再用第 3 节验证。没有匹配策略时，在索引就绪的 3308/19531 环境中采集校准集、标注首位候选、拟合两种模式，并运行独立测试。采集和测试会调用已配置的模型及检索服务。
 
 ```powershell
 $PolicyRun = 'artifacts/evals/ch06/startup-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
@@ -350,7 +376,7 @@ labels = [{**{k: row[k] for k in ("id", "mode", "candidate_id")}, "relevant": No
 if ($LASTEXITCODE -ne 0) { throw 'Could not prepare annotation template.' }
 ```
 
-人工完成标注后执行下一段。测试通过后回到第 4 节启动客服，或重启对应的已有客服进程。
+人工完成标注后执行下一段。独立测试完成后检查报告中的放行与拒答结果。回到第 3 节验证两份实际加载的策略。
 
 ```powershell
 & $Py -m scripts.calibrate_router fit --report "$PolicyRun-cal/report.json" --annotations "$PolicyRun-cal/annotations.json" --output "$PolicyRun-policies"
@@ -367,5 +393,7 @@ try {
 $env:WORKFLOW_POLICY_SINGLE_CONFIDENCE_PATH = "$PolicyRun-policies/policy_single.json"
 $env:WORKFLOW_POLICY_MULTI_CONFIDENCE_PATH = "$PolicyRun-policies/policy_multi.json"
 ```
+
+将两个 `WORKFLOW_POLICY_…_CONFIDENCE_PATH` 的值保存到仓库根目录 `.env` 的同名键，每项保留一行。PowerShell 的 `$env:` 赋值会传给当前窗口启动的子进程。后续打开新窗口时，客服会从 `.env` 加载保存的路径。
 
 更多项目细节可见 [第 8 章 MCP 验收](./ch08-manual-acceptance.md)、[第 9 章演示及回执](./ch09-manual-acceptance.md)。

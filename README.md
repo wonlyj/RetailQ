@@ -48,8 +48,9 @@ OPENAI_BASE_URL=https://your-openai-compatible-service.example/v1
 OPENAI_API_KEY=your-local-key
 OPENAI_MODEL=your-model-name
 MYSQL_HOST=127.0.0.1
-MYSQL_PORT=3306
-MYSQL_DATABASE=retailq
+MYSQL_PORT=3308
+MYSQL_DATABASE=retailq_test
+MILVUS_URI=http://127.0.0.1:19531
 MYSQL_USER=retailq
 MYSQL_PASSWORD=your-local-database-password
 MYSQL_ROOT_PASSWORD=your-local-root-password
@@ -61,10 +62,12 @@ TOOL_READ_RETRIES=1
 
 ## 启动与浏览器演示
 
+[Windows 完整启动指南](docs/local-startup.md)覆盖客服、MCP、飞轮、Langfuse、首次建库及旧数据卷接入。日常只需启动 `retailq` 的应用 MySQL 和 Milvus，测试库按需开启。
+
 ```powershell
-docker compose -p retailq -f compose.yaml up -d --wait mysql milvus
-& $ProjectPython -m scripts.migrate_workflow --scope demo
-& $ProjectPython -m scripts.migrate_router --scope demo
+docker compose up -d --wait
+& $ProjectPython -m scripts.migrate_workflow --scope acceptance
+& $ProjectPython -m scripts.migrate_router --scope acceptance
 & $ProjectPython -m uvicorn retailq.app:app --host 127.0.0.1 --port 8000 --workers 2 --log-config examples/ch05-logging.json
 ```
 
@@ -78,13 +81,13 @@ docker compose -p retailq -f compose.yaml up -d --wait mysql milvus
 
 还可查询商品编号2001、订单001001，或输入“我要投诉”查看两个独立按钮；仅文字表达不自动写工单。气泡显示工具执行中/完成/失败；停止或刷新不会撤销已明确确认且已提交的工单。支持新建/切换对话、复制、停止和移动端侧栏。首次体验第六章优先按隔离环境[人工指南](docs/ch06-manual-acceptance.md)，不必迁移现有演示库。
 
-首次在空具名卷启动时，MySQL执行db/init目录下01–06 SQL；01/02建立业务表与种子数据，其余为知识/RAG/工作流表。再次启动保留数据，不重复初始化。旧卷需显式运行对应章节迁移，第五章为migrate_workflow，第六章为migrate_router（扩展退款ENUM）；不要用down -v清理用户会话。
+首次在空具名卷启动时，MySQL执行db/init 目录下的 01–09 SQL；01/02建立业务表与种子数据，其余为知识/RAG/工作流表。再次启动保留数据，不重复初始化。旧卷需显式运行对应章节迁移，第五章为migrate_workflow，第六章为migrate_router（扩展退款ENUM）；不要用down -v清理用户会话。
 
 Docker 安装后旧终端若不识别命令，可新开 PowerShell，或使用本机路径：
 
 ```powershell
 $Docker = "$env:LOCALAPPDATA\Programs\DockerDesktop\resources\bin\docker.exe"
-& $Docker compose -p retailq -f compose.yaml up -d --wait mysql
+& $Docker compose up -d --wait
 ```
 
 ## API 与 SSE
@@ -106,12 +109,14 @@ GET /health 的 model_configured/database_configured 只表示配置存在，不
 测试使用独立 MySQL：retailq_test / 127.0.0.1:3307 / 独立具名卷。fixture 只允许清理该测试库，不碰演示库：
 
 ```powershell
-docker compose -p retailq-ch02-test -f compose.test.yaml up -d --wait mysql
+docker compose up -d --wait mysql-test milvus
 & $ProjectPython -m pytest -m 'not mysql' -q   # 不依赖 MySQL 的测试
 & $ProjectPython -m pytest -m mysql -q         # 真实 MySQL 集成测试
 & $ProjectPython -m pytest -q                 # 完整验收；测试库缺失则明确失败
 & $ProjectPython -m pip check
 ```
+
+需要数据库故障测试时执行 `docker compose up -d --wait mysql-fault`，并设置 `CH04_FAULT_DB=1`。故障库位于 3309。测试结束可执行 `docker compose --profile test --profile fault stop mysql-test mysql-fault`。
 
 第六章按[指南](docs/ch06-manual-acceptance.md)配置3308/19531隔离环境与两份校准策略后执行：
 

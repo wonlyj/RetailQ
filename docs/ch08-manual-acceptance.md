@@ -12,8 +12,7 @@ $ProjectPython = '.\.venv\Scripts\python.exe'
 $Docker = (Get-Command docker -ErrorAction SilentlyContinue).Source
 if (-not $Docker) { $Docker = "$env:LOCALAPPDATA\Programs\DockerDesktop\resources\bin\docker.exe" }
 if (-not (Test-Path $Docker)) { throw '没有找到Docker，请先启动Docker Desktop并核查安装路径' }
-& $Docker compose -p retailq-ch02-test -f compose.test.yaml up -d --wait milvus
-& $Docker compose -p retailq-ch04-eval -f compose.test.yaml -f artifacts/ch04-eval-compose.yaml up -d --wait mysql
+& $Docker compose up -d --wait
 
 # 第八章工具Schema更多，采用默认131072窗口，不能沿用第七章18000演示档。
 . .\scripts\ch07-env.ps1 -Profile default

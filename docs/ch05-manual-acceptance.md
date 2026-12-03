@@ -13,8 +13,7 @@ $Docker = "$env:LOCALAPPDATA\Programs\DockerDesktop\resources\bin\docker.exe"
 & $ProjectPython --version
 & $ProjectPython -m pip check
 # 环境缺包时才执行：& $ProjectPython -m pip install -r requirements-dev.lock
-& $Docker compose -p retailq-ch02-test -f compose.test.yaml up -d --wait milvus
-& $Docker compose -p retailq-ch04-eval -f compose.test.yaml -f artifacts/ch04-eval-compose.yaml up -d --wait mysql
+& $Docker compose up -d --wait
 
 $env:PYTHONIOENCODING = 'utf-8'
 $env:MYSQL_PORT = '3308'
@@ -35,7 +34,7 @@ Test-Path $env:KNOWLEDGE_TOKENIZER_PATH
 & $ProjectPython -m uvicorn retailq.app:app --host 127.0.0.1 --port 18805 --workers 2 --log-config examples/ch05-logging.json
 ```
 
-两个`Test-Path`都应为True，迁移应显示`Workflow metadata migration verified.`。这是幂等结构核查，不会清空现有会话。`artifacts/ch04-eval-compose.yaml`和知识目录是本机已有产物，迁移到其他机器时需按第四章指南准备匹配语料和策略；不能仅创建同名空目录。
+两个`Test-Path`都应为True，迁移应显示`Workflow metadata migration verified.`。这是幂等结构核查，不会清空现有会话。已有数据卷按[完整启动指南](local-startup.md)接入；迁移到其他机器时需准备匹配的知识语料和策略。
 
 如果18805已被本次验收服务占用，直接复用该页面；若需重启，在原服务窗口Ctrl+C后重新运行最后一条命令。不要终止不明PID。不要使用`docker compose down -v`。
 

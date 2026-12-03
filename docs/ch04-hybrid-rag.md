@@ -6,13 +6,15 @@
 
 ## 本机配置
 
-Python 3.12 环境安装 `requirements-dev.lock`，启动 Docker Desktop；在现有 `.env` 中配置对话模型、MySQL、独立嵌入服务和重排服务。`MILVUS_URI` 指向 Standalone（默认 `http://127.0.0.1:19530`），`KNOWLEDGE_ENABLED=true`，`RERANK_MODEL=BAAI/bge-reranker-v2-m3`。重排密钥可单独配置；只有明确允许复用时，才将 `RERANK_REUSE_EMBEDDING_KEY=true`。不要把密钥写入仓库或评估报告。
+Python 3.12 环境安装 `requirements-dev.lock`，启动 Docker Desktop；在现有 `.env` 中配置对话模型、MySQL、独立嵌入服务和重排服务。`MILVUS_URI` 指向 Standalone（默认 `http://127.0.0.1:19531`），`KNOWLEDGE_ENABLED=true`，`RERANK_MODEL=BAAI/bge-reranker-v2-m3`。重排密钥可单独配置；只有明确允许复用时，才将 `RERANK_REUSE_EMBEDDING_KEY=true`。不要把密钥写入仓库或评估报告。
 
 ```powershell
 cd D:\AI-Agent\RetailQ
 $ProjectPython = '.\.venv\Scripts\python.exe'
-docker compose -p retailq -f compose.yaml up -d --wait mysql milvus
-& $ProjectPython -m scripts.knowledge init-db --chapter 4 --scope demo
+docker compose up -d --wait
+$env:MYSQL_PORT = '3308'
+$env:MYSQL_DATABASE = 'retailq_test'
+$env:MILVUS_URI = 'http://127.0.0.1:19531'
 & $ProjectPython -m scripts.knowledge prepare-tokenizer
 $CorpusDraft = (& $ProjectPython -m scripts.knowledge prepare-corpus --manifest examples/knowledge/manifest.json) | ConvertFrom-Json
 & $ProjectPython -m scripts.knowledge build-index --build-id $CorpusDraft.build_id
@@ -20,7 +22,7 @@ $CorpusDraft = (& $ProjectPython -m scripts.knowledge prepare-corpus --manifest 
 & $ProjectPython -m scripts.knowledge query --text 'MH-LP100的适用体重是多少？' --strategy bm25
 ```
 
-这些命令操作当前 `.env` 指向的演示环境；先确认连接地址、知识目录和现有数据。来源冲突或未知的旧知识会阻止导入，需要先核查，不能通过删除卷绕过。语料更新生成独立集合，验证完成后才发布活动版本；保留归档供旧引用定位。
+Compose 会在新卷上自动建表。这些命令操作 3308 的应用环境；先确认连接地址、知识目录和现有数据。来源冲突或未知的旧知识会阻止导入，需要先核查，不能通过删除卷绕过。语料更新生成独立集合，验证完成后才发布活动版本；保留归档供旧引用定位。
 
 ## 校准和评估
 

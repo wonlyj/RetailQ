@@ -12,8 +12,7 @@
 Set-Location D:\AI-Agent\RetailQ
 $ProjectPython = '.\.venv\Scripts\python.exe'
 $Docker = "$env:LOCALAPPDATA\Programs\DockerDesktop\resources\bin\docker.exe"
-& $Docker compose -p retailq-ch02-test -f compose.test.yaml up -d --wait milvus
-& $Docker compose -p retailq-ch04-eval -f compose.test.yaml -f artifacts/ch04-eval-compose.yaml up -d --wait mysql
+& $Docker compose up -d --wait
 
 # demo=18000，观察降级和摘要；default=131072，观察装得下就不压。
 . .\scripts\ch07-env.ps1 -Profile demo

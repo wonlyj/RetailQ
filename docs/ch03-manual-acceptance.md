@@ -23,11 +23,12 @@ $Run = Get-Date -Format 'yyyyMMdd-HHmmss'
 $Evidence = "artifacts/verification/ch03/manual-$Run"
 New-Item -ItemType Directory -Path $Evidence -Force | Out-Null
 $Docker = "$env:LOCALAPPDATA\Programs\DockerDesktop\resources\bin\docker.exe"
-& $Docker compose -p retailq -f compose.yaml up -d --wait mysql
-& $ProjectPython -m scripts.knowledge init-db --scope demo --output "$Evidence/init-db.json"
+& $Docker compose up -d --wait mysql-app
+$env:MYSQL_PORT = '3308'
+$env:MYSQL_DATABASE = 'retailq_test'
 ```
 
-每条命令后可单独执行 `$LASTEXITCODE`：0表示执行完成，1表示执行/部分向量化失败，2表示配置或使用条件不满足。`init-db`只建缺失知识表并校验结构；原用户DDL已用于演示库迁移，可重复执行。固定BGE分词器已在本机准备好；只有文件缺失时才需执行 `python -m scripts.knowledge prepare-tokenizer`，该命令会访问Hugging Face。
+每条命令后可单独执行 `$LASTEXITCODE`：0表示执行完成，1表示执行/部分向量化失败，2表示配置或使用条件不满足。统一 Compose 在新建 MySQL 卷时执行 `db/init` 下的建表脚本。固定BGE分词器已在本机准备好；只有文件缺失时才需执行 `python -m scripts.knowledge prepare-tokenizer`，该命令会访问Hugging Face。
 
 ## A1. 原文入库和重复导入（不发起嵌入请求）
 
@@ -47,14 +48,14 @@ $Docker = "$env:LOCALAPPDATA\Programs\DockerDesktop\resources\bin\docker.exe"
 
 ```powershell
 Set-Location 'D:\AI-Agent\RetailQ'
-docker compose -p retailq -f compose.yaml exec `
+docker compose exec `
   -e LANG=C.UTF-8 -e LC_ALL=C.UTF-8 `
-  mysql mysql --default-character-set=utf8mb4 -u retailq -p retailq
+  mysql-app mysql --default-character-set=utf8mb4 -u retailq -p retailq_test
 ```
 
-出现 `Enter password:` 时输入本地 `.env` 的 `MYSQL_PASSWORD`（不是MYSQL_ROOT_PASSWORD；输入时不显示字符），不要把口令发到聊天里。命令中的用户名和库名为本项目默认retailq；若本地改过配置，替换为实际MYSQL_USER和MYSQL_DATABASE。若docker不在PATH，可把docker替换为前面配置的 `& $Docker`。
+出现 `Enter password:` 时输入本地 `.env` 的 `MYSQL_PASSWORD`（不是MYSQL_ROOT_PASSWORD；输入时不显示字符），不要把口令发到聊天里。命令中的用户名默认为 `retailq`，应用库名为 `retailq_test`；若本地改过配置，替换为实际MYSQL_USER和MYSQL_DATABASE。若docker不在PATH，可把docker替换为前面配置的 `& $Docker`。
 
-登录成功看到 `mysql>` 后先执行 `SELECT '中文测试';`，确认能显示中文，再粘贴下面整段SQL；多行输入时出现 `->` 正常，以最后的分号结束并执行。查询完输入 `exit;` 返回PowerShell。Docker Desktop容器终端的 `sh-5.1#` 是Linux Shell，不能直接执行SELECT；若它不能输入中文，改用上面的PowerShell连接方式，不需要改表或重建数据库。若使用数据库GUI客户端，直接在连接retailq库的SQL编辑器中运行即可。
+登录成功看到 `mysql>` 后先执行 `SELECT '中文测试';`，确认能显示中文，再粘贴下面整段SQL；多行输入时出现 `->` 正常，以最后的分号结束并执行。查询完输入 `exit;` 返回PowerShell。Docker Desktop容器终端的 `sh-5.1#` 是Linux Shell，不能直接执行SELECT；若它不能输入中文，改用上面的PowerShell连接方式，不需要改表或重建数据库。若使用数据库GUI客户端，直接在连接 `retailq_test` 库的SQL编辑器中运行即可。
 
 在 `mysql>` 或数据库客户端SQL编辑器执行以下只读SQL，保存结果：
 

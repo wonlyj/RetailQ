@@ -26,7 +26,7 @@ def reset_isolated_database(settings):
         database.ping()
     except Exception:
         database.close()
-        pytest.fail('Start isolated MySQL: docker compose -p retailq-ch02-test -f compose.test.yaml up -d --wait mysql', pytrace=False)
+        pytest.fail('Start isolated MySQL: docker compose up -d --wait mysql-test', pytrace=False)
     # Bootstrap test data from the supplied SQL, not production ORM create_all.
     from sqlalchemy import inspect
     import re

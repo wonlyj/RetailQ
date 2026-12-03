@@ -1,6 +1,6 @@
 # 第 9 章可观测性与数据飞轮演示
 
-本机演示使用 3308 的 `retailq_test`、19531 的 Milvus 及第 4 章合成语料。发布会在这个隔离知识库追加一条演示 FAQ。保留既有数据库卷和项目 `.env`，新目录存放本轮回执。下列 PowerShell 命令在仓库根目录执行。
+本机演示使用 3308 的 `retailq_test`、19531 的 Milvus 及第 4 章合成语料。发布会在这个隔离知识库追加一条演示 FAQ。按[完整启动指南](local-startup.md)接入既有数据库卷并保留项目 `.env`，新目录存放本轮回执。下列 PowerShell 命令在仓库根目录执行。
 
 ## 自部署 Langfuse
 
@@ -89,6 +89,8 @@ Get-Content -LiteralPath $LfEnv | ForEach-Object {
     [Environment]::SetEnvironmentVariable($Matches[1], $Matches[3], 'Process')
   }
 }
+& $Docker compose up -d --wait
+if ($LASTEXITCODE -ne 0) { throw 'RetailQ dependencies startup failed.' }
 & $Py -m scripts.migrate_flywheel --scope acceptance
 
 $env:FLYWHEEL_CONFIDENCE_PATH = 'artifacts/evals/ch09/evidence-frozen-ch04-window131072/policy.json'

@@ -1,0 +1,20 @@
+# Apply only when these six legacy volumes already exist on this machine.
+volumes:
+  mysql_app_data:
+    external: true
+    name: retailq-ch04-eval_mysql_test_data
+  mysql_test_data:
+    external: true
+    name: retailq-ch02-test_mysql_test_data
+  mysql_fault_data:
+    external: true
+    name: retailq-ch04-fault_mysql_test_data
+  milvus_etcd_data:
+    external: true
+    name: retailq-ch02-test_milvus_etcd_test_data
+  milvus_minio_data:
+    external: true
+    name: retailq-ch02-test_milvus_minio_test_data
+  milvus_data:
+    external: true
+    name: retailq-ch02-test_milvus_test_data

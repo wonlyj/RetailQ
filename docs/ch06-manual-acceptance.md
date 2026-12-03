@@ -14,8 +14,7 @@ $ProjectPython = '.\.venv\Scripts\python.exe'
 $Docker = "$env:LOCALAPPDATA\Programs\DockerDesktop\resources\bin\docker.exe"
 & $ProjectPython --version
 & $ProjectPython -m pip check
-& $Docker compose -p retailq-ch02-test -f compose.test.yaml up -d --wait milvus
-& $Docker compose -p retailq-ch04-eval -f compose.test.yaml -f artifacts/ch04-eval-compose.yaml up -d --wait mysql
+& $Docker compose up -d --wait
 
 $env:PYTHONIOENCODING = 'utf-8'
 $env:OPENBLAS_NUM_THREADS = '1'

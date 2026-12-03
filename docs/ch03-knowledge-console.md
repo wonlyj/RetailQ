@@ -12,7 +12,9 @@
 Set-Location 'D:\AI-Agent\RetailQ'
 $ProjectPython = (Resolve-Path '.\.venv\Scripts\python.exe').Path
 $Docker = "$env:LOCALAPPDATA\Programs\DockerDesktop\resources\bin\docker.exe"
-& $Docker compose -p retailq -f compose.yaml up -d --wait mysql
+& $Docker compose up -d --wait mysql-app
+$env:MYSQL_PORT = '3308'
+$env:MYSQL_DATABASE = 'retailq_test'
 & $ProjectPython -m pip check
 ```
 
@@ -28,11 +30,7 @@ EMBEDDING_MODEL=BAAI/bge-m3
 EMBEDDING_API_KEY=本地填写
 ```
 
-有代理需要时使用自己的 `EMBEDDING_PROXY`；开发侧不再代试代理。已有分词器、知识数据无需重建。若首次建缺失知识表，在服务未启动时执行：
-
-```powershell
-& $ProjectPython -m scripts.knowledge init-db --scope demo --output artifacts/verification/ch03/console-init.json
-```
+有代理需要时使用自己的 `EMBEDDING_PROXY`。首次启动新 MySQL 卷时，Compose 自动执行 `db/init` 下的建表脚本。已有分词器和知识数据可复用。
 
 正式启动保持一个worker，不加reload：
 
@@ -95,10 +93,10 @@ $Capture = "artifacts/verification/ch03-review/console-$(Get-Date -Format 'yyyyM
 
 ## 独立恢复验收（仅隔离测试库）
 
-先停止本地浏览器fixture及pytest；不可与它们共用3307隔离库。此命令不连接演示3306库，不清演示卷；为每场景添加专用测试来源，保留基线及失败证据。需要已有隔离测试表，可先运行一次测试：
+先停止本地浏览器fixture及pytest；不可与它们共用3307隔离库。此命令仅使用 3307 的测试数据卷；为每场景添加专用测试来源，保留基线及失败证据。需要已有隔离测试表，可先运行一次测试：
 
 ```powershell
-& $Docker compose -p retailq-ch02-test -f compose.test.yaml up -d --wait mysql
+& $Docker compose up -d --wait mysql-test
 & $ProjectPython -m pytest tests/test_review_recovery.py -q
 $Recovery = "artifacts/verification/ch03-review/recovery-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
 & $ProjectPython -m scripts.verify_knowledge_review_recovery --scope test --embedding-mode deterministic --output $Recovery
